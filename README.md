@@ -7,6 +7,8 @@ not claims about human or optimal-play fairness.
 
 This first development milestone establishes reproducible local simulation.
 There is no fitted fairness predictor yet.
+See [initial validation results](docs/setup-validation.md) for the checks and
+real self-play smoke run completed on the development machine.
 
 ## Environment: Ubuntu 24.04 / WSL2
 
