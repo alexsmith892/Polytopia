@@ -1,0 +1,3 @@
+[submodule "vendor/polytopia-bot"]
+	path = vendor/polytopia-bot
+	url = https://github.com/kevinz917/superhuman-polytopia-bot.git

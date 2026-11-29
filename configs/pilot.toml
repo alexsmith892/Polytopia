@@ -1,0 +1,18 @@
+# Frozen proposed pilot scope. Changing any field creates a different config ID.
+schema_version = 1
+upstream_commit = "03b8dd2680e2fbff716e1a14d9857e951b87f0ea"
+checkpoint = "vendor/polytopia-bot/weights/hero-1v1/final.npz"
+checkpoint_sha256 = "e6f4e1977e7f9cdcfbbe17358d87e49d638d82150496a6d4099e0cd389b0934f"
+map_type = "lakes"
+board_size = 14
+players = 2
+tribe = "Bardur"
+temperature = 1.0
+search = false
+fog = true
+no_resign = true
+no_peace = false
+round_cap = 100
+max_actions = 100000
+cap_adjudication = "draw"
+event_randomness = "fixed_saved_engine_state"

@@ -1,0 +1,219 @@
+"""Local commands for environment checks, reproducibility smoke tests, and pilot jobs."""
+
+import argparse
+import json
+import statistics
+import time
+from collections import Counter
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+
+from .config import ROOT, load_config
+from .simulation import Simulator, provenance
+from .storage import json_digest, load_state, write_json
+
+
+def _seeds(base: int, map_seed: int, replicate: int) -> tuple[int, int]:
+    values = np.random.SeedSequence([base, map_seed, replicate]).generate_state(2)
+    return int(values[0]), int(values[1])
+
+
+def run(
+    config,
+    output: Path,
+    maps: int,
+    replicates: int,
+    base_seed: int,
+    start_seed: int,
+    *,
+    smoke: bool = False,
+) -> dict:
+    output = output.resolve()
+    # Existing runs are immutable: pick a new output folder for each invocation.
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "maps").mkdir()
+    (output / "traces").mkdir()
+    manifest = {
+        "schema": "polytopia-fairness-run-v1",
+        "status": "initializing",
+        "started_at_utc": datetime.now(UTC).isoformat(),
+        "config": config.as_dict(),
+        "config_id": json_digest(config.as_dict()),
+        "requested_maps": maps,
+        "replicates_per_map": replicates,
+        "base_policy_seed": base_seed,
+        "first_map_seed": start_seed,
+        "smoke": smoke,
+    }
+    manifest_path = output / "manifest.json"
+    write_json(manifest_path, manifest)
+    started = time.monotonic()
+    completed, map_ids = [], set()
+    failures = 0
+    try:
+        print("Loading frozen hero policy and CPU engine...", flush=True)
+        simulator = Simulator(config)
+        manifest.update(
+            provenance=simulator.provenance, devices=simulator.devices, status="running"
+        )
+        write_json(manifest_path, manifest)
+        with (output / "games.jsonl").open("x", encoding="utf-8") as journal:
+            for index in range(maps):
+                map_seed = start_seed + index
+                metadata = simulator.generate(map_seed, output / "maps")
+                if metadata["ordered_map_id"] in map_ids:
+                    raise ValueError("Duplicate generated board; choose another map seed range")
+                map_ids.add(metadata["ordered_map_id"])
+                initial = load_state(Path(metadata["state_path"]))
+                # Store portable paths; the engine restart artifact is separate from model features.
+                metadata["state_path"] = str(Path(metadata["state_path"]).relative_to(output))
+                write_json(output / "maps" / metadata["ordered_map_id"] / "metadata.json", metadata)
+                first_result = None
+                for replicate in range(replicates + int(smoke)):
+                    replay = smoke and replicate == replicates
+                    seeds = _seeds(base_seed, map_seed, 0 if replay else replicate)
+                    job = {
+                        "config_id": simulator.config_id,
+                        "ordered_map_id": metadata["ordered_map_id"],
+                        "layout_family_id": metadata["layout_family_id"],
+                        "replicate_id": 0 if replay else replicate,
+                        "policy_seeds": list(seeds),
+                        "reproducibility_replay": replay,
+                        "initial_state_sha256": metadata["initial_state_sha256"],
+                    }
+                    job["run_id"] = json_digest(job)
+                    manifest["active_job"] = job
+                    write_json(manifest_path, manifest)
+                    print(
+                        f"Map {index + 1}/{maps}, game {replicate + 1}"
+                        + (" (same-seed replay)" if replay else ""),
+                        flush=True,
+                    )
+                    for attempt in range(1, 3):
+                        row = dict(job, attempt=attempt)
+                        trace = output / "traces" / f"{job['run_id']}-attempt-{attempt}.jsonl"
+                        try:
+                            row.update(simulator.play(initial, seeds, trace))
+                            row["status"] = "completed"
+                        except Exception as error:
+                            row.update(
+                                status="failed",
+                                error=f"{type(error).__name__}: {error}",
+                                winning_seat=None,
+                                outcome=None,
+                            )
+                            failures += 1
+                        row["trace_path"] = str(trace.relative_to(output))
+                        journal.write(json.dumps(row, allow_nan=False) + "\n")
+                        journal.flush()
+                        if row["status"] == "completed":
+                            if replay:
+                                if (row["trace_sha256"], row["final_state_digest"]) != (
+                                    first_result["trace_sha256"],
+                                    first_result["final_state_digest"],
+                                ):
+                                    raise RuntimeError("Same-seed replay diverged")
+                                manifest["same_seed_replay_verified"] = True
+                            else:
+                                completed.append(row)
+                                first_result = first_result or row
+                            print(
+                                f"  {row['outcome']}: {row['terminal_reason']}, "
+                                f"{row['rounds_completed']} rounds, {row['seconds']:.2f}s",
+                                flush=True,
+                            )
+                            break
+                        print(f"  Attempt {attempt} failed: {row['error']}", flush=True)
+                    else:
+                        raise RuntimeError(f"Job {job['run_id']} failed twice; see games.jsonl")
+        if smoke:
+            manifest["fresh_policy_streams_differ"] = (
+                len({r["trace_sha256"] for r in completed}) > 1
+            )
+            if not manifest["fresh_policy_streams_differ"]:
+                raise RuntimeError(
+                    "Fresh policy streams produced identical traces; inspect sampling"
+                )
+        summary = {
+            "completed_games": len(completed),
+            "distinct_maps": len(map_ids),
+            "failed_attempts": failures,
+            "outcomes": dict(Counter(row["outcome"] for row in completed)),
+            "terminal_reasons": dict(Counter(row["terminal_reason"] for row in completed)),
+            "cap_rate": sum(row["truncated"] for row in completed) / len(completed),
+            "median_game_seconds": statistics.median(row["seconds"] for row in completed),
+            "total_seconds": time.monotonic() - started,
+        }
+        summary["primary_games_per_second_including_setup_and_replay"] = (
+            len(completed) / summary["total_seconds"]
+        )
+        manifest.update(status="completed", summary=summary)
+        manifest.pop("active_job", None)
+        write_json(manifest_path, manifest)
+        print(json.dumps(summary, indent=2), flush=True)
+        return manifest
+    except BaseException as error:
+        manifest.update(
+            status="interrupted" if isinstance(error, KeyboardInterrupt) else "failed",
+            error=f"{type(error).__name__}: {error}",
+        )
+        write_json(manifest_path, manifest)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/pilot.toml")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="Verify pinned code, checkpoint, and engine import")
+    for name, maps, replicates in (("smoke", 1, 2), ("pilot", 20, 4)):
+        command = commands.add_parser(name)
+        command.add_argument("--out", type=Path, required=True)
+        command.add_argument("--maps", type=int, default=maps)
+        command.add_argument("--replicates", type=int, default=replicates)
+        command.add_argument("--seed", type=int, default=20261129)
+        command.add_argument("--start-map-seed", type=int, default=10000)
+        command.add_argument("--round-cap", type=int, help="Override cap for short diagnostics")
+    args = parser.parse_args()
+    try:
+        config = load_config(args.config)
+        if args.command == "doctor":
+            import os
+
+            os.environ.setdefault("JAX_PLATFORMS", "cpu")
+            import jax
+            import polytopia_engine_rs  # noqa: F401
+
+            print(
+                json.dumps(
+                    dict(provenance(config), devices=[str(d) for d in jax.devices()]), indent=2
+                )
+            )
+            return
+        if args.maps < 1 or args.replicates < 1 or args.seed < 0:
+            raise ValueError("maps/replicates must be positive and seed nonnegative")
+        if not 0 <= args.start_map_seed < 2**31 - args.maps:
+            raise ValueError("Map seed range must fit a nonnegative signed 32-bit integer")
+        if args.command == "smoke" and (args.maps != 1 or args.replicates < 2):
+            raise ValueError("smoke needs exactly one map and at least two fresh replicates")
+        if args.round_cap is not None:
+            config = replace(config, round_cap=args.round_cap)
+            config.validate()
+        run(
+            config,
+            args.out,
+            args.maps,
+            args.replicates,
+            args.seed,
+            args.start_map_seed,
+            smoke=args.command == "smoke",
+        )
+    except (ValueError, FileExistsError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
