@@ -75,3 +75,13 @@ def test_failed_cohort_is_missing_and_retries_with_identical_seeds(tmp_path, mon
         assert first["attempt"] == 1 and retry["attempt"] == 2
         assert first["trace_path"] != retry["trace_path"]
     assert json.loads((output / "manifest.json").read_text())["status"] == "failed"
+
+
+def test_prepare_only_saves_maps_without_playing(tmp_path, monkeypatch):
+    monkeypatch.setattr(collection, "BatchedSimulator", FailingBatchSimulator)
+    output = tmp_path / "prepared"
+    result = collection.collect(load_config(), output, 1, 3, 123, 10000, 4, prepare_only=True)
+    assert result["status"] == "prepared" and result["completed_games"] == 0
+    assert (output / "games.jsonl").read_text() == ""
+    assert (output / "maps/test-map/initial-state.npz").exists()
+    assert not list((output / "traces").iterdir())

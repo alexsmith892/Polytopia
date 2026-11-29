@@ -14,7 +14,9 @@ from .config import ROOT, load_config
 from .storage import file_digest, json_digest, load_state, write_json
 
 
-def collect(config, output, maps, replicates, base_seed, start_seed, batch_size):
+def collect(
+    config, output, maps, replicates, base_seed, start_seed, batch_size, *, prepare_only=False
+):
     if min(maps, replicates, batch_size) < 1 or base_seed < 0:
         raise ValueError("Counts must be positive and policy seed nonnegative")
     if not 0 <= start_seed < 2**31 - maps:
@@ -85,6 +87,12 @@ def collect(config, output, maps, replicates, base_seed, start_seed, batch_size)
                 }
                 job["run_id"] = json_digest(job)
                 jobs.append((job, output / metadata["state_path"]))
+        if prepare_only:
+            (output / "games.jsonl").touch(exist_ok=False)
+            manifest.update(status="prepared", completed_games=0)
+            write_json(manifest_path, manifest)
+            print(f"Prepared {maps} maps and {len(jobs)} jobs; no games played", flush=True)
+            return manifest
         with (output / "games.jsonl").open("x", encoding="utf-8") as journal:
             for offset in range(0, len(jobs), batch_size):
                 cohort = jobs[offset : offset + batch_size]
@@ -185,6 +193,9 @@ def main():
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--seed", type=int, default=20261129)
     parser.add_argument("--start-map-seed", type=int, default=30000)
+    parser.add_argument(
+        "--prepare-only", action="store_true", help="Save initial maps for supervised generation"
+    )
     args = parser.parse_args()
     collect(
         load_config(),
@@ -194,6 +205,7 @@ def main():
         args.seed,
         args.start_map_seed,
         args.batch_size,
+        prepare_only=args.prepare_only,
     )
 
 

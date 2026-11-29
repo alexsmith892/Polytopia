@@ -15,10 +15,10 @@ from .storage import array_digest
 class BatchedSimulator(Simulator):
     """Keep policy RNG independent by game and seat; never auto-reset finished games."""
 
-    def __init__(self, config, batch_size: int):
+    def __init__(self, config, batch_size: int, *, validated_provenance: dict | None = None):
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
-        super().__init__(config)
+        super().__init__(config, validated_provenance=validated_provenance)
         import jax
         import jax.numpy as jnp
         from polytopia_bot.gpu import ENGINE_REVISION

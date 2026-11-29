@@ -189,11 +189,14 @@ ignored. Large NVIDIA libraries are a one-time environment cost, separate from
 the much smaller game files.
 
 ```bash
-# Explicit CUDA selection fails if the GPU cannot initialize; it cannot silently use CPU.
-JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+# Prepare once, then use fresh GPU workers with external stall/deadline supervision.
+JAX_PLATFORMS=cpu \
   ~/.cache/polytopia-fairness/venv-gpu/bin/python -m polytopia_fairness.collect \
   --out runs/collection-300 --maps 75 --replicates 4 --batch-size 32 \
-  --start-map-seed 30000
+  --start-map-seed 30000 --prepare-only
+JAX_PLATFORMS=cpu \
+  ~/.cache/polytopia-fairness/venv-gpu/bin/python -m polytopia_fairness.recover \
+  runs/collection-300 --backend cuda --batch-size 32
 
 # Use the same collector on CPU if preferred.
 JAX_PLATFORMS=cpu uv run --locked python -m polytopia_fairness.collect \
@@ -208,7 +211,20 @@ Each cohort has independent per-game, per-seat policy keys. A finished lane
 freezes until its cohort completes; padded lanes in the last cohort are never
 saved as games. Failed cohorts are retained as missing attempts and retried
 once with the same states/seeds. Completed cohorts are flushed to the journal.
-An interrupted run remains incomplete; there is currently no resume command.
+An interrupted run remains explicitly incomplete. `recover` validates all saved
+maps and committed trace checksums, retains uncommitted traces as failed attempts,
+and retries only missing jobs. It never overwrites completed games. For a process
+that was externally terminated with a still-running manifest, also supply
+`--stopped-pid PID`; the command refuses while that process is alive.
+
+The supervisor validates source/checkpoint/rules once, then gives each fresh
+worker that validated provenance and checks its source/checkpoint hashes again.
+CUDA selection is explicit. Each worker has an external 300-second deadline and
+a 120-second progress deadline, including time spent blocked inside CUDA. After
+two failed fresh GPU workers, that cohort gets one serial CPU fallback with a
+longer deadline; the actual backend and attempts are recorded. A GPU-to-host
+transfer stall occurred in the original long-lived process on this laptop, so
+the supervised path is recommended for unattended collection.
 Game `seconds` in a batched run measures elapsed cohort time until that lane
 finishes, so summing those values does **not** measure total generation time.
 Use the manifest's cohort and total timings instead.

@@ -25,6 +25,9 @@ def main():
     parser.add_argument("--iterations", type=int, default=100)
     parser.add_argument("--source", type=Path, default=Path("runs/pilot-001"))
     parser.add_argument("--pause-pid", type=int, help="Temporarily pause an existing local pilot")
+    parser.add_argument(
+        "--wait-pid", type=int, help="Wait for this local process to exit before timing"
+    )
     args = parser.parse_args()
     if args.out.exists():
         raise FileExistsError(args.out)
@@ -58,6 +61,14 @@ def main():
         "results": [],
     }
     paused = False
+    if args.wait_pid:
+        print(f"Waiting for process {args.wait_pid} before isolated timing...", flush=True)
+        while True:
+            try:
+                os.kill(args.wait_pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(1)
     if args.pause_pid:
         try:
             os.kill(args.pause_pid, signal.SIGSTOP)
@@ -65,7 +76,11 @@ def main():
         except ProcessLookupError:
             pass  # The previous pilot already completed.
     try:
+        measured_at = time.monotonic()
         benchmark(args, simulator, snapshots, report)
+        report["timing_seconds_including_compilation"] = time.monotonic() - measured_at
+        report["completed_at_utc"] = datetime.now(UTC).isoformat()
+        write_json(args.out, report)
     finally:
         if paused:
             try:

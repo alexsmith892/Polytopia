@@ -66,3 +66,36 @@ def test_collection_audit_replays_all_games_and_rejects_tampering(tmp_path, simu
     path.write_text(path.read_text() + "{}\n")
     with pytest.raises(ValueError, match="Trace checksum"):
         verify(output, expected_games=6)
+
+
+@pytest.mark.integration
+def test_resume_preserves_completed_games_and_retries_uncommitted_traces(
+    tmp_path, simulator, monkeypatch
+):
+    import json
+
+    from polytopia_fairness import collect as collection
+    from polytopia_fairness import recover
+    from polytopia_fairness import verify as verification
+    from polytopia_fairness.storage import write_json
+
+    monkeypatch.setattr(collection, "BatchedSimulator", lambda config, size: simulator)
+    monkeypatch.setattr(recover, "provenance", lambda config: simulator.provenance)
+    monkeypatch.setattr(verification, "provenance", lambda config: simulator.provenance)
+    output = tmp_path / "recoverable"
+    manifest = collect(simulator.config, output, 2, 3, 123, 10005, 4)
+    lines = (output / "games.jsonl").read_text().splitlines(keepends=True)
+    # Simulate a stopped process: first cohort committed; last two traces not committed.
+    (output / "games.jsonl").write_text("".join(lines[:4]))
+    manifest["status"] = "interrupted"
+    write_json(output / "manifest.json", manifest)
+    result = recover.resume(output, backend="cpu", batch_size=4, timeout_seconds=120)
+    assert result["status"] == "completed"
+    assert result["summary"]["completed_games"] == 6
+    assert result["summary"]["failed_attempts"] == 2
+    after = (output / "games.jsonl").read_text().splitlines(keepends=True)
+    assert after[:4] == lines[:4]
+    rows = [json.loads(line) for line in after]
+    assert [row["attempt"] for row in rows[-2:]] == [2, 2]
+    assert all(row["outcome"] is None for row in rows[4:6])
+    assert verify(output, expected_games=6)["games"] == 6
