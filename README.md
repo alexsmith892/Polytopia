@@ -137,8 +137,8 @@ an unresolved game at the round cap is a draw regardless of score. Unexpected
 terminal categories, illegal moves, or safety limits are failures, never losses.
 An action limit of 100,000 and a wall-clock safety limit of 900 seconds per
 attempt also stop failed jobs without turning them into game outcomes.
-The currently implemented adapter runs games sequentially; measure throughput
-before selecting a larger simulation budget.
+The original `pilot` adapter runs games sequentially. The optional batched
+collector described below uses the same rules, saved states, and policy seeds.
 
 Native event randomness is **conditional on the saved engine state**. Only
 policy streams are resampled across replicates. Generator seeds, internal RNG,
@@ -171,6 +171,58 @@ Each run contains:
 artifacts in a shared dataset store separately; commit small reviewed summaries
 to `docs/` when useful. Never split individual games from the same layout family
 across training/validation/test sets.
+
+## Batched generation and optional NVIDIA GPU
+
+The CPU environment remains the default. To install the separately locked CUDA
+12 extra in WSL, with a compatible NVIDIA driver already installed:
+
+```bash
+bash scripts/bootstrap-gpu.sh
+```
+
+This places the GPU environment under
+`~/.cache/polytopia-fairness/venv-gpu` on the native Linux filesystem, avoiding
+slow CUDA library reads from the Windows mount. It leaves `.venv` in place.
+Set `UV_PROJECT_ENVIRONMENT` to choose another location; `.venv-gpu/` is also
+ignored. Large NVIDIA libraries are a one-time environment cost, separate from
+the much smaller game files.
+
+```bash
+# Explicit CUDA selection fails if the GPU cannot initialize; it cannot silently use CPU.
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  ~/.cache/polytopia-fairness/venv-gpu/bin/python -m polytopia_fairness.collect \
+  --out runs/collection-300 --maps 75 --replicates 4 --batch-size 32 \
+  --start-map-seed 30000
+
+# Use the same collector on CPU if preferred.
+JAX_PLATFORMS=cpu uv run --locked python -m polytopia_fairness.collect \
+  --out runs/cpu-collection --maps 75 --replicates 4 --batch-size 8
+
+# Replay every saved action and verify all initial/final state hashes and labels.
+JAX_PLATFORMS=cpu uv run --locked python -m polytopia_fairness.verify \
+  runs/collection-300 --expected-games 300
+```
+
+Each cohort has independent per-game, per-seat policy keys. A finished lane
+freezes until its cohort completes; padded lanes in the last cohort are never
+saved as games. Failed cohorts are retained as missing attempts and retried
+once with the same states/seeds. Completed cohorts are flushed to the journal.
+An interrupted run remains incomplete; there is currently no resume command.
+Game `seconds` in a batched run measures elapsed cohort time until that lane
+finishes, so summing those values does **not** measure total generation time.
+Use the manifest's cohort and total timings instead.
+
+The collector preserves the checkpoint's float32/HIGHEST precision defaults,
+temperature 1, and frozen rules. Floating-point rounding can differ between
+CPU and GPU; bitwise policy-trajectory equality across hardware is not promised.
+The recorded actions reproduce the exact saved final engine state independently
+of the inference device. All normal replay-viewer commands accept batched runs.
+
+For synchronized policy benchmarks at fixed recorded positions, use
+`scripts/benchmark-devices.py`. It includes host input/action transfers and
+excludes JIT compilation from steady timing. Its action rates are not full-game
+rates; use actual collection wall time to estimate games/hour.
 
 ## Development and attribution
 
