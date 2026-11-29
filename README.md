@@ -175,7 +175,8 @@ across training/validation/test sets.
 ## Batched generation and optional NVIDIA GPU
 
 The CPU environment remains the default. To install the separately locked CUDA
-12 extra in WSL, with a compatible NVIDIA driver already installed:
+12 extra in WSL, with a compatible NVIDIA driver already installed
+(see [JAX's driver requirements](https://docs.jax.dev/en/latest/installation.html#nvidia-gpu)):
 
 ```bash
 bash scripts/bootstrap-gpu.sh
@@ -239,6 +240,12 @@ For synchronized policy benchmarks at fixed recorded positions, use
 `scripts/benchmark-devices.py`. It includes host input/action transfers and
 excludes JIT compilation from steady timing. Its action rates are not full-game
 rates; use actual collection wall time to estimate games/hour.
+
+See the [GPU measurements and verified 300-game collection](docs/gpu-generation.md)
+for observed throughput, recovery behavior, storage, and results. The local
+`runs/collection-300/completed-games.jsonl` index contains only the 300 successful
+games; its original journal also retains failed attempts. All raw artifacts
+remain ignored by Git.
 
 ## Development and attribution
 
