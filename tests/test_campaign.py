@@ -53,17 +53,23 @@ def test_disk_stop_terminates_a_worker_even_inside_native_wait(tmp_path, monkeyp
     assert children[0].poll() is not None
 
 
-def test_budget_stop_finalizes_an_empty_campaign_without_starting_games(tmp_path, monkeypatch):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_budget_stop_finalizes_an_empty_campaign_without_starting_games(
+    tmp_path, monkeypatch, interrupted
+):
     monkeypatch.setattr(campaign.subprocess, "run", lambda *args, **kwargs: None)
     monkeypatch.setattr(campaign, "provenance", lambda config: {})
 
     def stop(self):
+        if interrupted:
+            raise KeyboardInterrupt
         raise campaign.CollectionStopped("disk_reserve")
 
     monkeypatch.setattr(campaign.Budget, "check", stop)
     output = tmp_path / "campaign"
     result = campaign.campaign(output)
-    assert result["status"] == "completed" and result["stop_reason"] == "disk_reserve"
+    assert result["status"] == "completed"
+    assert result["stop_reason"] == ("user_interrupt" if interrupted else "disk_reserve")
     assert result["completed_games"] == result["verified_games"] == 0
     assert (output / "completed-games.jsonl").read_text() == ""
     assert not (output / "shards").exists()

@@ -225,6 +225,8 @@ def campaign(
             write_json(manifest_path, manifest)
     except CollectionStopped as error:
         manifest["stop_reason"] = str(error)
+    except KeyboardInterrupt:
+        manifest["stop_reason"] = "user_interrupt"
     except BaseException as error:
         manifest.update(status="failed", error=f"{type(error).__name__}: {error}")
         write_json(manifest_path, manifest)

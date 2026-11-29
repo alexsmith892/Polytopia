@@ -88,6 +88,11 @@ added** to an already finalized campaign catalog; preserve it as a separate
 audited run until an explicit catalog rebuild is implemented. No automatic
 whole-campaign resume or backup is provided.
 
+Press Ctrl+C once to stop collection early. The supervisor releases the active
+worker, retains the interrupted shard, and audits completed shards before
+closing the catalog. A second interrupt during verification records an audit
+failure; existing verified shards and raw files remain saved.
+
 `data/` and `runs/` are Git-ignored. The campaign refuses a destination that Git
 would track. Check ignore rules before moving data elsewhere. Ignored data is
 local and is not included in Git commits or pushes. Prior measurements suggest
