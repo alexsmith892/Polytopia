@@ -24,7 +24,7 @@ from .storage import (
 )
 
 
-def verify(run: Path, expected_games: int | None = None):
+def verify(run: Path, expected_games: int | None = None, *, validated_provenance=None):
     from polytopia_bot.gpu import ENGINE_REVISION
     from polytopia_bot.rl.actions import offsets, shapes
     from polytopia_bot.ruleset import rules_json
@@ -38,7 +38,7 @@ def verify(run: Path, expected_games: int | None = None):
         raise ValueError("Dataset is not complete")
     config = Config(**manifest["config"])
     config.validate()
-    current = provenance(config)
+    current = provenance(config) if validated_provenance is None else validated_provenance
     for field in ("upstream_commit", "rules_digest", "engine_revision", "checkpoint_sha256"):
         if current[field] != manifest["provenance"][field]:
             raise ValueError(f"Recorded {field} differs from the verification environment")

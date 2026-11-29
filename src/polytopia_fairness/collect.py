@@ -16,7 +16,17 @@ from .storage import file_digest, json_digest, load_state, write_json
 
 
 def collect(
-    config, output, maps, replicates, base_seed, start_seed, batch_size, *, prepare_only=False
+    config,
+    output,
+    maps,
+    replicates,
+    base_seed,
+    start_seed,
+    batch_size,
+    *,
+    prepare_only=False,
+    validated_provenance=None,
+    guard=None,
 ):
     if min(maps, replicates, batch_size) < 1 or base_seed < 0:
         raise ValueError("Counts must be positive and policy seed nonnegative")
@@ -55,7 +65,11 @@ def collect(
     failures = 0
     try:
         print(f"Loading frozen policy; inference batch size {batch_size}...", flush=True)
-        simulator = BatchedSimulator(config, batch_size)
+        simulator = (
+            BatchedSimulator(config, batch_size)
+            if validated_provenance is None
+            else BatchedSimulator(config, batch_size, validated_provenance=validated_provenance)
+        )
         manifest.update(
             provenance=simulator.provenance, devices=simulator.devices, status="running"
         )
@@ -70,6 +84,8 @@ def collect(
         print(f"Devices: {simulator.devices}", flush=True)
         write_json(manifest_path, manifest)
         for index in range(maps):
+            if guard is not None:
+                guard()
             map_seed = start_seed + index
             metadata = simulator.generate(map_seed, output / "maps")
             if metadata["ordered_map_id"] in map_ids:

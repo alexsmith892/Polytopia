@@ -62,7 +62,7 @@ def worker(task_path):
     )
 
 
-def supervised_worker(task_path, backend, timeout_seconds, stale_seconds):
+def supervised_worker(task_path, backend, timeout_seconds, stale_seconds, *, guard=None):
     """An external deadline also covers waits inside JAX/CUDA that Python cannot interrupt."""
     environment = dict(os.environ, JAX_PLATFORMS=backend, XLA_PYTHON_CLIENT_PREALLOCATE="false")
     log_path = task_path.with_suffix(".log")
@@ -77,6 +77,8 @@ def supervised_worker(task_path, backend, timeout_seconds, stale_seconds):
         )
         try:
             while process.poll() is None:
+                if guard is not None:
+                    guard()
                 if time.monotonic() - started > timeout_seconds:
                     raise TimeoutError("Inference worker exceeded its external wall-clock limit")
                 if time.time() - log_path.stat().st_mtime > stale_seconds:
@@ -102,6 +104,9 @@ def resume(
     timeout_seconds=300,
     stale_seconds=120,
     stopped_pid=None,
+    *,
+    validated_provenance=None,
+    guard=None,
 ):
     run = run.resolve()
     manifest_path = run / "manifest.json"
@@ -123,7 +128,7 @@ def resume(
             raise ValueError("The previous writer process is still alive; stop it before resuming")
     config = Config(**manifest["config"])
     config.validate()
-    current = provenance(config)
+    current = provenance(config) if validated_provenance is None else validated_provenance
     for field in ("upstream_commit", "rules_digest", "engine_revision", "checkpoint_sha256"):
         if current[field] != manifest["provenance"][field]:
             raise ValueError(f"Cannot resume with a different {field}")
@@ -223,6 +228,8 @@ def resume(
                 manifest["active_jobs"] = [job for job, _ in cohort]
                 write_json(manifest_path, manifest)
                 for retry in range(3):
+                    if guard is not None:
+                        guard()
                     selected_backend = backend if retry < 2 else "cpu"
                     attempts = [
                         1
@@ -264,6 +271,7 @@ def resume(
                             if selected_backend == "cpu"
                             else timeout_seconds,
                             stale_seconds,
+                            **({"guard": guard} if guard is not None else {}),
                         )
                         if len(result["results"]) != len(cohort):
                             raise ValueError("Worker result count mismatch")
