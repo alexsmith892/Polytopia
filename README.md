@@ -63,13 +63,70 @@ uv run --locked polytopia-fairness pilot --out runs/pilot-001
 uv run --locked polytopia-fairness smoke --round-cap 2 --out runs/short-smoke-001
 ```
 
-Each command requires a new output directory; old runs are never overwritten.
+Each simulation command requires a new output directory; old runs are never overwritten.
 `--seed` controls reproducible independent per-seat policy streams.
 `--start-map-seed`, `--maps`, and `--replicates` control the generation budget.
 The smoke command checks exact action-trace and terminal-state reproduction,
 then checks that fresh policy streams differ. Replay games are excluded from
 the primary outcome counts. Inspect several traces and the cap rate before
 collecting a large dataset.
+
+## Watch a recorded game
+
+The browser viewer reuses Kevin Zhang's React/PixiJS Replay Studio, with its
+placeholder game graphics. Build the optional frontend once using your Windows
+Node.js installation (tested with Node 24.14.1), from PowerShell in this repository:
+
+```powershell
+./scripts/build-viewer.ps1
+```
+
+Alternatively, with Node installed inside Linux, run `bash scripts/build-viewer.sh`.
+Both scripts install the exact frontend dependencies from the upstream npm lock
+and build ignored files under the submodule; upstream source is not modified.
+Do not share `node_modules` between Windows and Linux installations.
+
+Then, from the project directory in WSL:
+
+```bash
+uv run --locked polytopia-fairness replay runs/smoke-001 --game 1
+```
+
+The command selects the first completed, non-replay game in `games.jsonl`,
+reloads its saved initial engine state, and applies every recorded action. It
+checks the initial-state and trace hashes, map identity, code/rules configuration,
+action order, acting seats, rounds, move legality, final-state digest, and outcome.
+Only a successful reconstruction is published. It never evaluates the bot or
+resamples policy choices, and the source run files are not changed.
+
+Replay Studio opens at **http://127.0.0.1:8765**. Space plays/pauses; left/right
+arrows step; the replay dock controls speed, timeline, and perspective. Player 1,
+Player 2, and full-board views include the actual final position. Full-board
+rendering uses a separate scratch engine and never changes the replay state.
+Keep the terminal open; Ctrl+C stops the viewer. It binds to localhost only.
+The upstream interface also offers live games; those are separate Studio
+sessions, not new experiment records.
+
+`--game 2` selects the next successfully completed game; failed attempts and
+smoke-test reproducibility replays do not receive game numbers. Useful options:
+
+```bash
+# Produce a verified file without starting a web server.
+uv run --locked polytopia-fairness replay runs/smoke-001 --game 2 --export-only
+
+# Use another port, and print the URL without opening the browser automatically.
+uv run --locked polytopia-fairness replay runs/smoke-001 --port 8766 --no-browser
+```
+
+Exports live in `runs/studio/replays/*.json.gz`, with verification receipts next
+to them. Choose another `--storage` directory to keep a separate replay library.
+Reopening an unchanged, verified export reuses the cached file. The library can
+show all exported games through Menu → Replay library. If the browser restores a
+previously viewed game, select the desired title from that library. Original run artifacts
+are required to verify/open through this command; the exported gzip file can
+also be imported independently through Studio's replay library. Reconstruction
+may take a while on long games and logs progress every 100 actions. Large
+replays stream to disk during export, but Studio loads their frames into memory.
 
 ## Frozen pilot scope
 

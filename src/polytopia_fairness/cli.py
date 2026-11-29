@@ -169,6 +169,19 @@ def main():
     parser.add_argument("--config", type=Path, default=ROOT / "configs/pilot.toml")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="Verify pinned code, checkpoint, and engine import")
+    replay = commands.add_parser("replay", help="Verify and watch a saved game in Replay Studio")
+    replay.add_argument(
+        "run", type=Path, help="Run directory containing manifest.json and games.jsonl"
+    )
+    replay.add_argument(
+        "--game", type=int, default=1, help="1-based completed non-replay game number"
+    )
+    replay.add_argument("--storage", type=Path, default=ROOT / "runs/studio")
+    replay.add_argument("--port", type=int, default=8765)
+    replay.add_argument("--export-only", action="store_true", help="Write replay without a server")
+    replay.add_argument(
+        "--no-browser", action="store_true", help="Print URL without opening browser"
+    )
     for name, maps, replicates in (("smoke", 1, 2), ("pilot", 20, 4)):
         command = commands.add_parser(name)
         command.add_argument("--out", type=Path, required=True)
@@ -179,6 +192,15 @@ def main():
         command.add_argument("--round-cap", type=int, help="Override cap for short diagnostics")
     args = parser.parse_args()
     try:
+        if args.command == "replay":
+            from .replay import export_replay, launch_viewer
+
+            if not 1 <= args.port <= 65535:
+                raise ValueError("port must be 1..65535")
+            receipt = export_replay(args.run, args.game, args.storage)
+            if not args.export_only:
+                launch_viewer(receipt, args.storage, args.port, browser=not args.no_browser)
+            return
         config = load_config(args.config)
         if args.command == "doctor":
             import os
