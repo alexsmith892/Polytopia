@@ -109,6 +109,10 @@ def resume(
     if manifest["status"] == "completed":
         raise ValueError("This run is already complete")
     if manifest["status"] == "running":
+        recorded_pid = manifest.get("execution", {}).get("writer_pid")
+        if recorded_pid is not None and stopped_pid is not None and recorded_pid != stopped_pid:
+            raise ValueError("--stopped-pid does not match the recorded current writer")
+        stopped_pid = recorded_pid if recorded_pid is not None else stopped_pid
         if stopped_pid is None:
             raise ValueError("A running manifest requires --stopped-pid for the previous writer")
         try:
@@ -130,6 +134,7 @@ def resume(
     session_dir.mkdir(parents=True)
     session = {
         "session_id": session_id,
+        "writer_pid": os.getpid(),
         "started_at_utc": datetime.now(UTC).isoformat(),
         "previous_status": manifest["status"],
         "provenance": current,
@@ -142,6 +147,7 @@ def resume(
     }
     write_json(session_dir / "session.json", session)
     manifest["execution"].setdefault("recovery_sessions", []).append(session)
+    manifest["execution"]["writer_pid"] = os.getpid()
     journal_path = run / "games.jsonl"
     rows = [json.loads(line) for line in journal_path.read_text().splitlines()]
     completed = [row for row in rows if row["status"] == "completed"]

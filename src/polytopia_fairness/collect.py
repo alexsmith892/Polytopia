@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import statistics
 import time
 from collections import Counter
@@ -38,6 +39,7 @@ def collect(
         "first_map_seed": start_seed,
         "smoke": False,
         "execution": {
+            "writer_pid": os.getpid(),
             "method": "fixed_cohort_batched_policy_rust_engine",
             "batch_size": batch_size,
             "game_seconds_definition": "elapsed cohort seconds until this lane finishes",
