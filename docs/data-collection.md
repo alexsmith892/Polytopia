@@ -4,6 +4,8 @@ Use a separate campaign for each collection window. Keep campaigns grouped by
 endpoint configuration, for example
 `data/selfplay/9ab89f5a/hour-20261129/`. The existing 300-game collection remains
 in `runs/collection-300`; its saved data and provenance are unchanged.
+Append completed campaigns to the [combined SQLite dataset](dataset.md) for
+one place to read games across all collection windows.
 
 From Ubuntu WSL, in this checkout:
 

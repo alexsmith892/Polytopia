@@ -247,6 +247,21 @@ for observed throughput, recovery behavior, storage, and results. The local
 games; its original journal also retains failed attempts. All raw artifacts
 remain ignored by Git.
 
+## Combined game dataset
+
+The canonical local dataset is `data/datasets/fairness.sqlite3`: a single,
+Git-ignored SQLite file containing the 556 verified games from the first two
+collections, their shared maps, compressed traces, and audit provenance.
+
+```bash
+uv run --locked python -m polytopia_fairness.dataset stats
+uv run --locked python -m polytopia_fairness.dataset append runs/new-collection
+```
+
+See [dataset usage, append, training access, and replay](docs/dataset.md) and
+[time- and space-bounded collection](docs/data-collection.md). Import is safe
+to repeat; conflicting results are rejected and failed attempts are excluded.
+
 ## Development and attribution
 
 Use feature branches, focused commits, and reviewed changes to dependency locks
