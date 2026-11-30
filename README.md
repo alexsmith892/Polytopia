@@ -5,8 +5,11 @@ from a complete initial map under a frozen engine and playing policy. The signed
 imbalance is `P(first wins) - P(second wins)`. These are bot-conditional outcomes,
 not claims about human or optimal-play fairness.
 
-This first development milestone establishes reproducible local simulation.
-There is no fitted fairness predictor yet.
+The simulation, replay, and appendable dataset pipeline are implemented, with
+556 verified games on 139 maps. There is no fitted fairness predictor yet.
+Start with the [handoff guide](docs/handoff.md) to receive the data, rebuild the
+environment, or continue development. Only the combined SQLite database needs
+to be shared separately from the code; original run folders are optional archives.
 See [initial validation results](docs/setup-validation.md) for the checks and
 real self-play smoke run completed on the development machine.
 

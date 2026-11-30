@@ -12,6 +12,7 @@ journals, and replay verification receipts. Raw artifacts are deduplicated by
 SHA-256 and stored as gzip-compressed BLOBs. No original run folder is needed
 to read the combined data or restore a verified run for the replay viewer.
 The pinned engine/project environment is still needed to render or resimulate games.
+For sharing and rebuilding on another machine, see the [handoff guide](handoff.md).
 
 Failed/partial games and reproducibility-only replays are excluded from the
 `games` table. Failed attempt descriptions remain in the provenance journals;

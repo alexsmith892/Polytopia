@@ -1,0 +1,126 @@
+# Continuing the project
+
+## What to share
+
+Share the project code and **`data/datasets/fairness.sqlite3`**. That single
+database is sufficient for all **556 verified games on 139 layout families**,
+including initial layouts, restart states, outcomes, policy seeds, action traces,
+and original replay-audit provenance. There is no need to share the entire
+`data/` tree or `runs/` for training, reading, appending, or restoring these games.
+
+Keep the original collection folders locally as optional archives. They contain
+worker logs, benchmark/thermal measurements, failed trace files, incomplete
+collections, and viewer caches. The earlier stopped 67-game CPU pilot and the
+interrupted final 32-game shard are not part of the canonical 556-game dataset.
+Someone specifically investigating or resuming that work needs the corresponding
+original run directory.
+
+`data/`, `runs/`, virtual environments, and build outputs are Git-ignored.
+Pushing code does not transfer the database. Do not share `.venv`, GPU package
+caches, `node_modules`, or Rust build caches; rebuild them on the recipient's machine.
+
+## Receive the code and data
+
+The local handoff package is `data/handoff/Polytopia-handoff-20261129.zip`.
+It contains a Git bundle of the project history, the canonical database,
+instructions, and checksums. The package is also ignored by Git and must be
+transferred separately. Its bundled instructions name the exact code commit.
+It is a snapshot; later data appends require a new database copy/package.
+
+After extracting the package, use Ubuntu 24.04 / WSL2:
+
+```bash
+git clone -b main polytopia.bundle Polytopia
+cd Polytopia
+# Reconnect the project remote; cloning a bundle initially sets origin to that file.
+git remote set-url origin https://github.com/alexsmith892/Polytopia.git
+mkdir -p data/datasets
+cp ../fairness.sqlite3 data/datasets/fairness.sqlite3
+bash scripts/bootstrap.sh
+uv run --locked python -m polytopia_fairness.dataset check
+uv run --locked python -m polytopia_fairness.dataset stats
+```
+
+The bundle contains this project's code/history, not the upstream submodule or
+installed dependencies. Bootstrap needs network access to fetch the pinned
+Kevin Zhang repository and locked packages. Install Git, `build-essential`, uv,
+and Rust/rustup first, as described in the [README](../README.md). The pinned
+hero checkpoint is tracked inside the upstream repository. Python 3.12.12 and
+Rust 1.100.1 are pinned; the CPU environment is the default.
+
+Alternatively, use a regular Git clone at the handoff code revision once that
+revision has been pushed, initialize its submodule, and place the database at
+the same relative path. A source-only ZIP without Git metadata is insufficient
+for the current provenance checks and bootstrap. Use the bundle or a real clone.
+
+The recipient should see 556 games, 139 maps/families, nine audited source runs,
+one configuration, and outcomes 273 first-seat wins / 243 second-seat wins /
+40 draws. `check` validates all 1,139 stored artifacts and their catalog/audit
+bindings. The tracked [dataset snapshot](dataset-snapshot.json) records the
+initial handoff database hash; it describes this snapshot, not future appends.
+
+## Current state and next work
+
+Implemented: locked CPU/CUDA setup, frozen map export and self-play, bounded
+fresh GPU workers with recovery, hour/disk-bounded campaigns, action replay audit,
+GUI replay export, and the appendable combined SQLite dataset. No fairness
+predictor, trained baseline, train/validation/test split, or scoring command has
+been implemented yet. See the [original project spec](project-spec.md) for the
+research plan; implemented choices and limitations are documented in this repo.
+
+Next, make reproducible splits grouped by `layout_family_id`, implement the
+constant and regularized feature baselines, and evaluate three-outcome log loss
+and calibration. Four games per map provide noisy empirical probabilities;
+preserve the individual outcomes and keep held-out map families independent.
+The frozen target is `P(first-seat win) - P(second-seat win)`, with draw
+probability reported separately. Inputs come from the complete initial layout
+and ordered capitals. IDs, RNG, generator/policy seeds, and outcomes are never
+predictor features. Native event RNG remains conditional on the saved state;
+an actual first-mover/location intervention is not implemented.
+
+## Collect and append more games
+
+Use a new output directory and a fresh map seed range. The previous campaign
+reserved 40000 through 40071, including its interrupted shard; start the next
+fresh range at **40072 or higher**. Keep the endpoint config fixed unless the
+experiment explicitly calls for another configuration. Do not pool configurations
+when defining training labels.
+
+For the GPU environment, run `bash scripts/bootstrap-gpu.sh`. It creates a
+separate native Linux cache environment. On the tested laptop, CUDA inference
+was much faster than CPU; healthy collection was roughly 750–850 games/hour,
+with variation from game lengths and startup. Fresh worker processes avoid the
+observed long-lived CUDA stall. CPU-only use remains supported.
+
+```bash
+JAX_PLATFORMS=cpu XLA_PYTHON_CLIENT_PREALLOCATE=false \
+JAX_COMPILATION_CACHE_DIR="$HOME/.cache/polytopia-fairness/jax" \
+  "$HOME/.cache/polytopia-fairness/venv-gpu/bin/python" \
+  -m polytopia_fairness.campaign \
+  --out data/selfplay/9ab89f5a/next-collection \
+  --seconds 3600 --min-free-gib 10 --start-map-seed 40072
+
+uv run --locked python -m polytopia_fairness.dataset append \
+  data/selfplay/9ab89f5a/next-collection
+uv run --locked python -m polytopia_fairness.dataset check
+```
+
+The campaign audits completed shards after generation stops; Ctrl+C once stops
+collection and starts finalization. Check the latest campaign's `next_map_seed`
+before another collection. Failed/partial games are missing attempts, not labels.
+Duplicate imports do not add games; conflicting results abort the append.
+See [collection details](data-collection.md) and [dataset access/replay](dataset.md).
+
+## Development checks
+
+```bash
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+JAX_PLATFORMS=cpu uv run --locked pytest -q
+```
+
+Engine integration tests load the real checkpoint and can take several minutes,
+especially from a Windows-mounted checkout. Use a feature branch, leave the
+pinned upstream source untouched, commit adapter/tests/docs together, and keep
+all generated data ignored. Rebuild the optional viewer using the README's
+Node.js instructions, then export a run from the database for GUI playback.
