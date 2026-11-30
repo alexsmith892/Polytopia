@@ -30,12 +30,15 @@ It is a snapshot; later data appends require a new database copy/package.
 After extracting the package, use Ubuntu 24.04 / WSL2:
 
 ```bash
-git clone -b main polytopia.bundle Polytopia
-cd Polytopia
+# Replace this with the directory where you extracted the package.
+HANDOFF_DIR=/mnt/c/Users/YOUR_NAME/Downloads/Polytopia-handoff-20261129
+# Keep the working checkout on the native Linux filesystem.
+git clone -b main "$HANDOFF_DIR/polytopia.bundle" "$HOME/Polytopia"
+cd "$HOME/Polytopia"
 # Reconnect the project remote; cloning a bundle initially sets origin to that file.
 git remote set-url origin https://github.com/alexsmith892/Polytopia.git
 mkdir -p data/datasets
-cp ../fairness.sqlite3 data/datasets/fairness.sqlite3
+cp "$HANDOFF_DIR/fairness.sqlite3" data/datasets/fairness.sqlite3
 bash scripts/bootstrap.sh
 uv run --locked python -m polytopia_fairness.dataset check
 uv run --locked python -m polytopia_fairness.dataset stats
@@ -124,3 +127,7 @@ especially from a Windows-mounted checkout. Use a feature branch, leave the
 pinned upstream source untouched, commit adapter/tests/docs together, and keep
 all generated data ignored. Rebuild the optional viewer using the README's
 Node.js instructions, then export a run from the database for GUI playback.
+If a Git source scan stalls under `/mnt/c`, use a fresh clone under the Linux
+home directory. A final regression run on the Windows mount stalled in a WSL
+`p9_client_rpc` metadata request; the portable checkout avoids that mount for
+source checks and build output.
