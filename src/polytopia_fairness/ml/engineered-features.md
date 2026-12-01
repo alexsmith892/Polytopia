@@ -8,9 +8,12 @@ is ordered and named by `SPATIAL_NAMES`, `SCALAR_NAMES` and `PLAYER_NAMES`.
 
 ## Use with the generalized CNN
 
-The training command uses the combined `bardur-observable-v2` schema. The shared
-encoder appends the 17 engineered planes to the 27 raw planes and uses the full
-24-feature player vector. For inference, read the schema from the checkpoint.
+The default `bardur-observable-v2` schema pairs 27 raw board planes with 17
+engineered planes and 24 features per seat. The selected five-fold checkpoint
+uses `bardur-observable-v3` with 47 board planes and 28 features per seat. Its
+[input and architecture diagrams](../../../docs/fairness-model.md#engineered-inputs-for-the-selected-model)
+show where the v3 expansion features enter the CNN. For inference, read the
+schema from the checkpoint.
 
 ```python
 import torch

@@ -208,13 +208,15 @@ The optional tests skip when PyTorch is unavailable.
 
 ## Tensor interface
 
+The shapes below apply to the selected five-fold v3 checkpoint on 14×14 maps.
+
 | Argument | Shape | Meaning |
 | --- | --- | --- |
-| board | B,44,H,W | Raw and engineered spatial planes in checkpoint order |
-| player_features | B,2,24 | Starting tech, economy, and engineered features for each physical seat |
+| board | B,47,14,14 | Raw and engineered spatial planes in checkpoint order |
+| player_features | B,2,28 | Starting tech, economy, and engineered features for each physical seat |
 | elo | B,2 | Pre-match Elo ratings; equal ratings for identical bots |
 | first_mover | B,1 | +1 if physical seat 1 starts; -1 if seat 2 starts |
-| returned logits | B,3 | seat_1_win, seat_2_win, draw |
+| returned scores | B,3 | Log probabilities for seat_1_win, seat_2_win, and draw |
 
 All inputs must be on the same device. The board dtype should match the model
 (e.g. float32). Each batch must have a common spatial size; adaptive pooling
@@ -222,43 +224,90 @@ supports different sizes across batches. The first 15 player features follow
 `PLAYER_FEATURES` in this order (climbing, organization,
 hunting, riding, fishing, archery, smithery, farming, philosophy, strategy,
 roads), then stars/10, capital_level/5, capital_population/10, and income/10.
-Nine engineered scalars describe access to villages, reachable land, usable
-resources, capital upgrade cost, and capital separation.
+The remaining 13 features are the nine original engineered scalars and the
+four v3 village expansion scalars. The default v2 training schema uses 44
+board channels and 24 features per seat.
 
-## Architecture
+## Engineered inputs for the selected model
 
 ```mermaid
 flowchart TD
-    M[Board B,C,H,W] --> CNN[5x5 then three 3x3 convs; dilations 1,1,2,2]
-    CNN --> P[Adaptive average pool 4x4; flatten; linear to 128]
-    T[Players B,2,24] --> E[Shared MLP 24 to 32 to 16]
-    P --> F[Concatenate 161 features]
-    E --> F
-    O[First mover B,1] --> F
-    F --> H[MLP 161 to 64 to 32 to 2]
-    H --> L[Starting advantage a and draw logit d]
-    R[Elo B,2] --> S[Skill log-odds s]
-    L --> Z[Three logits]
-    S --> Z
-    Z --> Q[Softmax: seat 1, seat 2, draw]
+    S["Turn-zero observable.npz"]
+    S --> R["27 raw board planes<br/>Terrain, resources, structures, capitals,<br/>ownership, units, and exploration"]
+    S --> G["Geometry and static movement graphs<br/>Starting unit, tech, terrain, and roads"]
+    S --> U["Direct population actions<br/>Starting tech, resource tiles, and ownership"]
+    S --> T["15 starting features per seat<br/>11 tech flags, stars, capital level,<br/>population, and income"]
+    G --> M["17 original engineered planes<br/>Capital, village, and ruin distances<br/>Reachability, arrival advantage, and valid tiles"]
+    G --> V["3 v3 engineered planes<br/>Village population potential for both seats<br/>and contested villages"]
+    U --> V
+    G --> F["9 original engineered features per seat<br/>Village access, reachable land, capital<br/>resources, upgrade cost, and capital separation"]
+    U --> F
+    G --> E["4 v3 engineered features per seat<br/>Nearby clear and contested village counts,<br/>travel to a productive village, best nearby yield"]
+    V --> E
+    R --> B["Board tensor<br/>47 × 14 × 14"]
+    M --> B
+    V --> B
+    T --> P["Player tensor<br/>2 seats × 28 features"]
+    F --> P
+    E --> P
+    S --> O["First mover<br/>+1 for seat 1, −1 for seat 2"]
 ```
 
-The CNN uses stride 1, same-size zero padding, BatchNorm and ReLU; its default
-convolutional receptive field is 15x15. The MLP head outputs (a,d), with final
-logits [(a+s)/2, -(a+s)/2, d], where s = ln(10)*(E1-E2)/elo_scale. The default
-elo_scale is 400. The implied decisive-result log odds are a+s. Equal ratings
-remove s. Draw probability can also change as the Elo gap changes because the
-three logits share a softmax denominator. The starting advantage includes
-tribe and turn order; it is not a causal estimate of map-only advantage.
+Distances and reachability come from the pre-action snapshot. The village
+population planes estimate direct resource potential adjacent to each
+neutral village. The [feature definitions](../src/polytopia_fairness/ml/engineered-features.md)
+give the scaling, missing-value conventions, and movement assumptions.
+
+## Selected CNN architecture
+
+```mermaid
+flowchart TD
+    B["47 board planes<br/>27 raw + 20 engineered"] --> V["Four rotations and their reflections"]
+    V --> C["Same CNN for each orientation<br/>Channels 47 → 16 → 32 → 64 → 64<br/>Kernels 5, 3, 3, 3 · dilations 1, 1, 2, 2"]
+    C --> M["Adaptive average pool to 4 × 4<br/>Flatten and project 1,024 → 128"]
+    P["28 features per seat<br/>15 starting + 13 engineered"] --> E["Shared seat MLP 28 → 32 → 16<br/>Two ordered seat embeddings"]
+    M --> F["Concatenate 128 + 32 + 1 = 161 features"]
+    E --> F
+    O["First mover ±1"] --> F
+    F --> H["Prediction MLP 161 → 64 → 32 → 2"]
+    H --> D["Draw probability<br/>p_draw = sigmoid(d)"]
+    H --> W["Seat 1 given a decisive result<br/>p_decisive = sigmoid(a + skill)"]
+    R["Elo difference<br/>Skill is zero for equal Elo"] --> W
+    D --> Q["Per-view probabilities<br/>Seat 1 win, seat 2 win, draw"]
+    W --> Q
+    Q --> A["Average the eight probability vectors"]
+```
+
+Each convolution uses stride 1 and same-size zero padding, followed by BatchNorm
+and ReLU. The receptive field is 15×15. The head applies dropout of 0.1 after
+its first ReLU during training. With `skill = ln(10) * (Elo1 - Elo2) / 400`,
+each view returns probabilities `(1 - p_draw) * p_decisive`,
+`(1 - p_draw) * (1 - p_decisive)`, and `p_draw` in outcome order. The Elo
+difference affects the decisive win split. Seat features, first mover, and Elo
+stay fixed across orientations. Training treats the eight orientations as
+separate augmented examples. Validation and inference average their
+probabilities.
+
+Checkpoints with the default centered head use the three logits
+`[(a + skill) / 2, -(a + skill) / 2, d]`. Their softmax lets the Elo difference
+affect draw probability. The starting advantage `a` incorporates the starting
+position, tribe, and turn order.
 
 ```python
 import torch
 from polytopia_fairness.ml import PolytopiaFairnessCNN, signed_imbalance
 
 # Example tensors. Use encode_observable for initial-state data.
-model = PolytopiaFairnessCNN(map_channels=44, player_dim=24)
-board = torch.randn(4, 44, 14, 14)
-players = torch.zeros(4, 2, 24)
+inputs = {
+    "map_channels": 47,
+    "player_dim": 28,
+    "conv_channels": (16, 32, 64, 64),
+    "factorized_outcomes": True,
+    "average_orientations": True,
+}
+model = PolytopiaFairnessCNN(**inputs)
+board = torch.randn(4, 47, 14, 14)
+players = torch.zeros(4, 2, 28)
 elo = torch.tensor([[1600, 1700]] * 4)
 first_mover = torch.ones(4, 1)
 labels = torch.tensor([0, 1, 2, 0])
@@ -278,7 +327,6 @@ fairness = 100 * (1 - imbalance.abs())
 Compare different kernels with the same dataset split and training budget:
 
 ```python
-inputs = {"map_channels": 44, "player_dim": 24}
 baseline = PolytopiaFairnessCNN(**inputs, kernel_sizes=(3, 3, 3, 3), dilations=(1, 1, 1, 1))
 large = PolytopiaFairnessCNN(**inputs, kernel_sizes=(5, 5, 5, 5), dilations=(1, 1, 1, 1))
 hybrid = PolytopiaFairnessCNN(**inputs)
