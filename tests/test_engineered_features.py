@@ -6,6 +6,8 @@ import pytest
 pytest.importorskip("torch")
 
 from polytopia_fairness.ml.features import (  # noqa: E402
+    EXPANSION_SCALAR_NAMES,
+    EXPANSION_SPATIAL_NAMES,
     PLAYER_NAMES,
     SCALAR_NAMES,
     SPATIAL_NAMES,
@@ -145,17 +147,37 @@ def test_rejects_additional_starting_units():
         engineer_features(s)
 
 
-def test_seat_swap_and_rotation():
+def test_village_population_potential_uses_starting_tech_and_neutral_resources():
+    state = sample()
+    state['tiles.resource'][0, [1, 3, 7]] = 1
+    state['tiles.owner'][0, 7] = 2
+    state['players.tech'][0, 1, 15] = False
+    state['tiles.structure'][0, 12] = 1  # Both capitals can reach the center in two turns.
+    base = engineer_features(state)
+    expanded = engineer_features(state, include_expansion=True)
+    np.testing.assert_array_equal(expanded.spatial[: len(SPATIAL_NAMES)], base.spatial)
+    np.testing.assert_array_equal(
+        expanded.player_features[:, : len(PLAYER_NAMES)], base.player_features
+    )
+    assert expanded.spatial.shape[0] == len(SPATIAL_NAMES) + len(EXPANSION_SPATIAL_NAMES)
+    assert expanded.spatial_raw[-3:, 0, 2].tolist() == [2, 0, 0]
+    assert expanded.spatial_raw[-1, 2, 2] == 1
+    assert len(EXPANSION_SCALAR_NAMES) == expanded.player_features.shape[1] - len(PLAYER_NAMES)
+    np.testing.assert_array_equal(expanded.scalars_raw[:, -4:], [[1, 1, 2, 2], [1, 1, -1, 0]])
+
+
+@pytest.mark.parametrize("include_expansion", [False, True])
+def test_seat_swap_and_rotation(include_expansion):
     s = sample()
     s['units.kind'][0, 0] = 3
-    f = engineer_features(s)
+    f = engineer_features(s, include_expansion=include_expansion)
     # Rotate 180 degrees; remap each ruling-city index as well.
     r = {k: v.copy() for k, v in s.items()}
     for k in r:
         if k.startswith(('tiles.', 'cities.', 'units.')):
             r[k] = r[k][:, ::-1].copy()
     r['tiles.city'] = np.where(r['tiles.city'] >= 0, 24-r['tiles.city'], -1)
-    rotated = engineer_features(r)
+    rotated = engineer_features(r, include_expansion=include_expansion)
     np.testing.assert_array_equal(rotated.spatial, f.spatial[:, ::-1, ::-1])
     np.testing.assert_array_equal(rotated.player_features, f.player_features)
     for k in ('tiles.owner', 'tiles.capital', 'cities.owner', 'units.owner'):
@@ -163,8 +185,11 @@ def test_seat_swap_and_rotation():
     for k in ('players.tech', 'players.stars'):
         r[k] = r[k][:, ::-1]
     r['current_player'][:] = 2
-    swapped = engineer_features(r)
+    swapped = engineer_features(r, include_expansion=include_expansion)
     np.testing.assert_array_equal(swapped.player_features, rotated.player_features[::-1])
     np.testing.assert_array_equal(swapped.spatial[4], rotated.spatial[5])
     np.testing.assert_array_equal(swapped.spatial[15], -rotated.spatial[15])
+    if include_expansion:
+        np.testing.assert_array_equal(swapped.spatial[-3], rotated.spatial[-2])
+        np.testing.assert_array_equal(swapped.spatial[-1], rotated.spatial[-1])
     assert swapped.first_mover.tolist() == [-1]

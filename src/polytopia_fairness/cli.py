@@ -190,9 +190,22 @@ def main():
         "--out", type=Path, default=Path("results"), help="New directory (default: results/)"
     )
     training.add_argument("--epochs", type=int, default=20)
+    training.add_argument("--patience", type=int, help="Stop after this many unimproved epochs")
+    training.add_argument("--conv-channels", type=int, nargs=4, metavar="WIDTH")
+    training.add_argument("--expansion-features", action="store_true", help="Use v3 map features")
+    training.add_argument(
+        "--capital-pooling", action="store_true", help="Pool globally and at capitals"
+    )
+    training.add_argument(
+        "--average-orientations", action="store_true", help="Average over eight orientations"
+    )
+    training.add_argument(
+        "--factorized-outcomes", action="store_true", help="Separate draws from decisive wins"
+    )
     training.add_argument("--batch-size", type=int, default=16)
     training.add_argument("--learning-rate", type=float, default=1e-3)
     training.add_argument("--seed", type=int, default=20261129)
+    training.add_argument("--model-seed", type=int, help="Random seed independent of the split")
     training.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     training.add_argument(
         "--augment", action="store_true", help="Train on all eight rotations and reflections"
@@ -209,7 +222,12 @@ def main():
     try:
         if args.command == "train":
             try:
-                from .ml.data import BUNDLED_CHECKOUT_DB, DEFAULT_DB
+                from .ml.data import (
+                    BUNDLED_CHECKOUT_DB,
+                    DEFAULT_DB,
+                    EXPANSION_FEATURE_SCHEMA,
+                    FEATURE_SCHEMA,
+                )
                 from .ml.train import train
             except ModuleNotFoundError as error:
                 if error.name not in {"torch", "matplotlib"}:
@@ -222,6 +240,7 @@ def main():
             database = args.db or DEFAULT_DB
             if args.db is None and not database.is_file() and BUNDLED_CHECKOUT_DB.is_file():
                 database = BUNDLED_CHECKOUT_DB
+            feature_schema = EXPANSION_FEATURE_SCHEMA if args.expansion_features else FEATURE_SCHEMA
             try:
                 report = train(
                     database,
@@ -233,6 +252,13 @@ def main():
                     seed=args.seed,
                     device=args.device,
                     augment=args.augment,
+                    patience=args.patience,
+                    conv_channels=tuple(args.conv_channels) if args.conv_channels else None,
+                    feature_schema=feature_schema,
+                    capital_pooling=args.capital_pooling,
+                    average_orientations=args.average_orientations,
+                    factorized_outcomes=args.factorized_outcomes,
+                    model_seed=args.model_seed,
                 )
             except (FileNotFoundError, sqlite3.Error) as error:
                 raise ValueError(str(error)) from error
@@ -242,7 +268,8 @@ def main():
                 )
             )
             print(
-                f"Saved model.pt, metrics.json, log-loss.png, and model-report.html in {args.out}"
+                f"Saved model.pt, metrics.json, log-loss.csv, log-loss.png, "
+                f"and model-report.html in {args.out}"
             )
             return
         if args.command == "replay":

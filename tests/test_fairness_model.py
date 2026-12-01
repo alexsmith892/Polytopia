@@ -79,6 +79,39 @@ def test_training_step(inputs):
     assert not torch.equal(before, model.prediction_head[-1].weight)
 
 
+def test_orientation_average_is_invariant_with_unequal_elo(inputs):
+    board, players, mover = inputs
+    elo = torch.tensor([[1800, 1400], [1400, 1800]])
+    model = PolytopiaFairnessCNN(8, average_orientations=True).eval()
+    standard = PolytopiaFairnessCNN(8).eval()
+    standard.load_state_dict(model.state_dict())
+    with torch.no_grad():
+        views = [board.rot90(turns, (-2, -1)) for turns in range(4)]
+        views.extend(view.flip((-1,)) for view in views[:4])
+        expected = torch.stack(
+            [standard(view, players, elo, mover).softmax(1) for view in views]
+        ).mean(0)
+        torch.testing.assert_close(model(board, players, elo, mover).softmax(1), expected)
+        torch.testing.assert_close(model(views[5], players, elo, mover).softmax(1), expected)
+        torch.testing.assert_close(
+            model.predict_fairness(board, players, mover),
+            model.predict_fairness(views[5], players, mover),
+        )
+
+
+def test_factorized_head_keeps_draw_probability_independent_of_elo(inputs):
+    board, players, mover = inputs
+    model = PolytopiaFairnessCNN(8, factorized_outcomes=True).eval()
+    with torch.no_grad():
+        base = model(board, players, torch.zeros(2, 2), mover)
+        rated = model(board, players, torch.tensor([[1800, 1400], [1400, 1800]]), mover)
+        torch.testing.assert_close(rated.exp().sum(1), torch.ones(2))
+        torch.testing.assert_close(rated[:, 2], base[:, 2])
+        advantage_change = rated[:, 0] - rated[:, 1] - (base[:, 0] - base[:, 1])
+        torch.testing.assert_close(advantage_change, torch.tensor([math.log(10), -math.log(10)]))
+        torch.testing.assert_close(model.predict_fairness(board, players, mover), base.exp())
+
+
 def test_bad_inputs(inputs):
     board, players, mover = inputs
     with pytest.raises(ValueError, match="odd"):

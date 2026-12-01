@@ -100,6 +100,20 @@ road-network population, chained building synergies and future income. It is a
 restricted upgrade-cost estimate, not an optimal economic planner. Capital
 upgrade population uses the engine's `cities.level + 1 - cities.progress`.
 
+## Expansion features in v3
+
+In `bardur-observable-v3`, each neutral village has two additional population
+potential planes. For each seat, they sum the population from unlocked direct
+resource actions on adjacent neutral tiles without structures, before star
+costs. These planes are zero away from villages and use a scale of 10. A binary
+contested-village plane marks villages both seats can reach within one turn of
+each other. The four appended seat scalars count villages within five turns
+with a lead of at least two turns and villages within five turns that are
+contested, then give the travel turns to the nearest village with at least two
+population potential and the best population potential within five turns.
+The travel distance uses the usual missing sentinel and distance scale. The
+counts and population potential are divided by 10.
+
 ## Missing values and normalization
 
 * Distances and upgrade cost that do not exist are `-1`, not infinity or zero.

@@ -40,10 +40,23 @@ another run or a custom destination.
 Pass `--augment` to train on all eight square-board orientations, including
 the original. The trainer rotates or reflects all spatial planes together and
 keeps the physical seats, player features, first mover, and outcome counts for
-each view. It assigns layout families to splits before augmentation and uses
-the recorded orientation for validation and test. This option assumes the
+each view. It assigns layout families to splits before augmentation. By default
+validation and test use the recorded orientation. This option assumes the
 outcome probabilities are invariant to board orientation. It yields eight
 times as many training views per epoch at the same batch size.
+
+`--expansion-features` selects `bardur-observable-v3` with 47 board planes and
+28 features per seat. `--capital-pooling` combines a global mean of the final
+convolutional map with its activations at the two capitals. Use
+`--conv-channels 8 16 32 32` for a narrower CNN and `--patience 5` for early
+stopping on validation loss. `--model-seed` varies the training seed while
+keeping the layout split fixed by `--seed`.
+`--average-orientations` averages the eight predicted probability vectors at
+validation and inference time. The saved model configuration carries this choice.
+`--factorized-outcomes` estimates draw probability with one logit and the seat-1
+win probability conditional on a decisive game with the other. Training
+initializes both output biases from the smoothed training frequencies. In this
+head, the Elo difference affects the conditional win probability.
 
 ```sh
 uv run --locked --with torch --with matplotlib polytopia-fairness train \
@@ -52,6 +65,8 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
 
 - `model.pt` stores the selected weights, architecture arguments, and feature schema.
 - `log-loss.png` shows the learning curves and the saved epoch.
+- `log-loss.csv` records training, validation, and constant-baseline validation log loss for each
+  epoch. `selected` is `1` for the saved epoch, and validation columns are blank without a split.
 - `model-report.html` summarizes the model, dataset split, and held-out results.
 - `metrics.json` records the feature schema, split membership, epoch losses, and evaluation metrics.
   Log loss and Brier score give each map equal weight. Accuracy and the confusion
@@ -65,6 +80,67 @@ and construct `PolytopiaFairnessCNN(**checkpoint["model_config"])`. Then call
 Pass `checkpoint["feature_schema"]` to `encode_observable` to reproduce the input
 encoding for that checkpoint. Pass the `observable.npz` path to reuse the cache.
 The encoder also supports raw-only v1 checkpoints.
+
+## Expanded dataset comparison
+
+The 389-map experiment used the same layout families for each comparison
+(273 training, 58 validation, 58 test). Each half-width CNN used eight training
+orientations per map, averaged predictions over the eight orientations during
+evaluation, and selected its checkpoint by validation log loss. The table gives
+the mean of two training seeds on this fixed split.
+
+| Features | Outcome head | Validation log loss | Test log loss |
+| --- | --- | ---: | ---: |
+| v3 | Centered logits | 0.7646 | 0.9053 |
+| v2 | Separate draw and decisive logits | 0.7476 | 0.8924 |
+| v3 | Separate draw and decisive logits | 0.7461 | 0.8683 |
+
+The v3 model with separate draw and decisive logits improved on the v3 centered
+head at both seeds. The v3 feature gain versus v2 with the same head varied by
+seed. Both v3 checkpoints scored below the earlier half-width CNN's test loss
+of 0.8784, with paired test intervals that include zero.
+
+```sh
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --db data/fairness.sqlite3 --device cuda --augment --epochs 20 --patience 5 \
+  --conv-channels 16 32 64 64 --expansion-features --average-orientations \
+  --factorized-outcomes --out results/cnn-expansion-v3-half-factorized
+```
+
+Use `--model-seed 20261201` and a new output directory for the second seed.
+
+### Held-out test analysis
+
+The metrics below cover the same 58 test maps and 232 self-play games. Each
+checkpoint was selected by validation log loss before test scoring. Accuracy
+uses the highest-probability outcome for each map as the prediction for all
+four games on that map.
+
+| Checkpoint | Accuracy | Macro recall | Log loss | Brier score |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier half-width CNN | 64.7% (150/232) | 47.2% | 0.8784 | 0.5092 |
+| v3, seed 20261129 | 59.9% (139/232) | 44.7% | 0.8771 | 0.5179 |
+| v3, seed 20261201 | 59.5% (138/232) | 43.5% | 0.8595 | 0.5075 |
+
+The v3 checkpoint selected at seed 20261129 had the lower validation loss
+of the two v3 runs (0.7324 versus 0.7598). The second seed had the lowest test
+log loss and Brier score, while the earlier CNN led on accuracy and macro
+recall. Using 10,000 paired bootstrap resamples of the 58 test maps, the 95%
+intervals for v3 minus earlier CNN test log loss were [−0.0479, 0.0459] and
+[−0.0623, 0.0259] in seed order. The test set leaves the probability gain
+uncertain. The constant training-frequency predictor scored 0.9376 test log loss.
+
+| Outcome | Observed games | Seed 20261129 predicted | Recall | Seed 20261201 predicted | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seat 1 win | 114 | 84 | 52.6% | 120 | 66.7% |
+| Seat 2 win | 97 | 148 | 81.4% | 112 | 63.9% |
+| Draw | 21 | 0 | 0.0% | 0 | 0.0% |
+
+The v3 models assigned 6.3% and 6.4% mean draw probability, against an observed
+9.1% draw rate. The earlier CNN also had zero draw recall. Seat-specific recall
+varied across seeds. A retrospective majority pick from each map's four observed
+outcomes would get 178 of 232 games correct (76.7%), the accuracy ceiling on
+these observed games under the one-prediction-per-map rule.
 
 ## Installation and tests
 

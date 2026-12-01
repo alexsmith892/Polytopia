@@ -23,6 +23,12 @@ PLAYER_FEATURES = (*TECHNOLOGIES, "stars", "capital_level", "capital_population"
 OUTCOMES = ("seat_1_win", "seat_2_win", "draw")
 
 
+def _orient_board(board: Tensor, quarter_turns: int, reflect: bool) -> Tensor:
+    if quarter_turns:
+        board = board.rot90(quarter_turns, (-2, -1))
+    return board.flip((-1,)) if reflect else board
+
+
 class PolytopiaFairnessCNN(nn.Module):
     """Predict three outcome logits from pre-action, organizer-visible features.
 
@@ -44,6 +50,9 @@ class PolytopiaFairnessCNN(nn.Module):
         pool_size: tuple[int, int] = (4, 4),
         dropout: float = 0.1,
         elo_scale: float = 400.0,
+        capital_channels: tuple[int, int] | None = None,
+        average_orientations: bool = False,
+        factorized_outcomes: bool = False,
     ) -> None:
         super().__init__()
         if min(map_channels, player_dim, map_embedding_dim, player_embedding_dim) < 1:
@@ -62,11 +71,19 @@ class PolytopiaFairnessCNN(nn.Module):
             raise ValueError("dropout must be in [0, 1)")
         if not math.isfinite(elo_scale) or elo_scale <= 0:
             raise ValueError("elo_scale must be finite and positive")
+        if capital_channels is not None and (
+            len(capital_channels) != 2 or len(set(capital_channels)) != 2
+            or any(not 0 <= channel < map_channels for channel in capital_channels)
+        ):
+            raise ValueError("capital_channels must identify two distinct board channels")
 
         self.map_channels = map_channels
         self.player_dim = player_dim
         self.pool_size = tuple(pool_size)
         self.elo_scale = elo_scale
+        self.capital_channels = capital_channels
+        self.average_orientations = average_orientations
+        self.factorized_outcomes = factorized_outcomes
         self.receptive_field = 1 + sum(
             (k - 1) * d for k, d in zip(kernel_sizes, dilations, strict=True)
         )
@@ -90,12 +107,17 @@ class PolytopiaFairnessCNN(nn.Module):
                 nn.ReLU(),
             ])
             in_channels = width
-        layers.extend([
-            nn.AdaptiveAvgPool2d(self.pool_size),
-            nn.Flatten(),
-            nn.Linear(in_channels * math.prod(self.pool_size), map_embedding_dim),
-            nn.ReLU(),
-        ])
+        if capital_channels is None:
+            layers.extend([
+                nn.AdaptiveAvgPool2d(self.pool_size),
+                nn.Flatten(),
+                nn.Linear(in_channels * math.prod(self.pool_size), map_embedding_dim),
+                nn.ReLU(),
+            ])
+        else:
+            self.map_projection = nn.Sequential(
+                nn.Linear(3 * in_channels, map_embedding_dim), nn.ReLU()
+            )
         self.map_encoder = nn.Sequential(*layers)
         self.player_encoder = nn.Sequential(
             nn.Linear(player_dim, 32),
@@ -130,6 +152,11 @@ class PolytopiaFairnessCNN(nn.Module):
         if player_features.device != board.device or first_mover.device != board.device:
             raise ValueError("All inputs must be on the same device")
         map_embedding = self.map_encoder(board)
+        if self.capital_channels is not None:
+            tiles = map_embedding.flatten(2)
+            masks = board[:, self.capital_channels, :, :].flatten(2).to(dtype=tiles.dtype)
+            capitals = torch.bmm(masks, tiles.transpose(1, 2)).flatten(1)
+            map_embedding = self.map_projection(torch.cat((tiles.mean(dim=2), capitals), dim=1))
         players = self.player_encoder(player_features.to(dtype=board.dtype))
         combined = torch.cat(
             (map_embedding, players.flatten(1), first_mover.to(dtype=map_embedding.dtype)),
@@ -156,12 +183,29 @@ class PolytopiaFairnessCNN(nn.Module):
             raise ValueError("elo must have shape [B, 2]")
         if elo.device != board.device:
             raise ValueError("All inputs must be on the same device")
-        advantage, draw = self.starting_logits(board, player_features, first_mover).unbind(1)
         # Difference before conversion to half precision avoids rounding absolute Elo.
         ratings = elo.to(dtype=torch.float64 if elo.dtype == torch.float64 else torch.float32)
         skill = (math.log(10) / self.elo_scale) * (ratings[:, 0] - ratings[:, 1])
-        total = advantage + skill.to(dtype=advantage.dtype)
-        return torch.stack((total / 2, -total / 2, draw), dim=1)
+
+        def outcome_logits(view: Tensor) -> Tensor:
+            advantage, draw = self.starting_logits(view, player_features, first_mover).unbind(1)
+            total = advantage + skill.to(dtype=advantage.dtype)
+            if self.factorized_outcomes:
+                decisive = nn.functional.logsigmoid(-draw)
+                return torch.stack((
+                    decisive + nn.functional.logsigmoid(total),
+                    decisive + nn.functional.logsigmoid(-total),
+                    nn.functional.logsigmoid(draw),
+                ), dim=1)
+            return torch.stack((total / 2, -total / 2, draw), dim=1)
+
+        if self.average_orientations and not self.training:
+            views = [
+                outcome_logits(_orient_board(board, turns, reflect)).log_softmax(dim=1)
+                for turns in range(4) for reflect in (False, True)
+            ]
+            return torch.logsumexp(torch.stack(views), dim=0) - math.log(len(views))
+        return outcome_logits(board)
 
     @torch.no_grad()
     def predict_fairness(
@@ -170,6 +214,9 @@ class PolytopiaFairnessCNN(nn.Module):
         """Return [B, 3] equal-Elo probabilities. Call eval() before inference."""
         if self.training:
             raise RuntimeError("Call model.eval() before predict_fairness()")
+        if (self.average_orientations or self.factorized_outcomes) and board.ndim == 4:
+            elo = board.new_zeros((board.shape[0], 2))
+            return self(board, player_features, elo, first_mover).softmax(1)
         advantage, draw = self.starting_logits(board, player_features, first_mover).unbind(1)
         logits = torch.stack((advantage / 2, -advantage / 2, draw), dim=1)
         return logits.softmax(dim=1)

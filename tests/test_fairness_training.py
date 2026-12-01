@@ -1,5 +1,6 @@
 """Exercise the audited database training path without the game engine."""
 
+import csv
 import gzip
 import hashlib
 import io
@@ -18,6 +19,7 @@ from polytopia_fairness.config import load_config  # noqa: E402
 from polytopia_fairness.ml import PolytopiaFairnessCNN  # noqa: E402
 from polytopia_fairness.ml.data import (  # noqa: E402
     BOARD_CHANNELS,
+    EXPANSION_FEATURE_SCHEMA,
     FEATURE_SCHEMA,
     RAW_BOARD_CHANNELS,
     RAW_FEATURE_SCHEMA,
@@ -54,13 +56,15 @@ def test_augmentation_transforms_both_seats_without_changing_labels():
     assert labels.tolist() == [[1, 2, 3]] * 8
 
 
-@pytest.mark.parametrize("augment", [False, True])
-def test_training_checkpoint_and_family_split(tmp_path, augment, monkeypatch):
+@pytest.mark.parametrize(("augment", "expansion"), [(False, False), (True, False), (True, True)])
+def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monkeypatch):
     path = tmp_path / "games.sqlite3"
     cache_dir = tmp_path / "feature-cache"
     monkeypatch.setattr("polytopia_fairness.ml.data.FEATURE_CACHE_DIR", cache_dir)
     config = load_config().as_dict()
     config_id = json_digest(config)
+    feature_schema = EXPANSION_FEATURE_SCHEMA if expansion else FEATURE_SCHEMA
+    channel_count, player_dim = (47, 28) if expansion else (44, 24)
     capitals = np.zeros((1, 196), dtype=np.int32)
     capitals[0, [12, 163]] = [1, 2]
     occupied = (capitals > 0).astype(np.int32)
@@ -117,15 +121,15 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, monkeypatch):
         db.commit()
 
     with patch("polytopia_fairness.ml.data.engineer_features", wraps=engineer_features) as extract:
-        _, _, examples = load_examples(path)
+        _, _, examples = load_examples(path, feature_schema=feature_schema)
     assert extract.call_count == 1  # The four rows share one observable artifact.
-    entry = cache_dir / FEATURE_SCHEMA / f"{digest}.npz"
+    entry = cache_dir / feature_schema / f"{digest}.npz"
     assert entry.is_file()
     example = examples[0]
     assert example.first_mover == -1
     assert example.outcome_counts == (1, 2, 1)
-    assert example.board.shape == (44, 14, 14)
-    assert example.players.shape == (2, 24)
+    assert example.board.shape == (channel_count, 14, 14)
+    assert example.players.shape == (2, player_dim)
     np.testing.assert_allclose(example.players[:, 2], [1, 1])  # Hunting in model order.
     np.testing.assert_allclose(
         example.players[:, 11:15], [[0.5, 0.2, 0, 0.2], [0.6, 0.2, 0, 0.2]]
@@ -148,18 +152,27 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, monkeypatch):
     snapshot_path = tmp_path / "observable.npz"
     snapshot_path.write_bytes(raw)
     with patch("polytopia_fairness.ml.data.engineer_features", side_effect=AssertionError):
-        board, players, mover = encode_observable(snapshot_path, config["board_size"])
+        board, players, mover = encode_observable(
+            snapshot_path, config["board_size"], feature_schema=feature_schema
+        )
     np.testing.assert_array_equal(board, example.board)
     np.testing.assert_array_equal(players, example.players)
     assert mover == example.first_mover
 
     entry.write_bytes(b"broken cache")
-    repaired_board, _, _ = encode_observable(snapshot_path, config["board_size"])
+    repaired_board, _, _ = encode_observable(
+        snapshot_path, config["board_size"], feature_schema=feature_schema
+    )
     np.testing.assert_array_equal(repaired_board, example.board)
 
     output = tmp_path / "model"
     with patch("polytopia_fairness.ml.data.engineer_features", side_effect=AssertionError):
-        report = train(path, output, epochs=1, batch_size=2, augment=augment)
+        report = train(
+            path, output, epochs=1, batch_size=2, augment=augment,
+            feature_schema=feature_schema, capital_pooling=expansion,
+            average_orientations=expansion,
+            factorized_outcomes=expansion,
+        )
     assert report["training"]["views_per_map"] == (8 if augment else 1)
     assert sum(split["games"] for split in report["splits"].values()) == 16
     assert {tuple(split["layout_families"]) for split in report["splits"].values()} == {
@@ -169,10 +182,19 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, monkeypatch):
     }
     assert report["test"]["log_loss"] > 0
     checkpoint = torch.load(output / "model.pt", weights_only=True)
-    assert checkpoint["model_config"] == {"map_channels": 44, "player_dim": 24}
-    assert checkpoint["feature_schema"] == report["feature_schema"] == FEATURE_SCHEMA
-    assert checkpoint["board_channels"] == report["board_channels"] == list(BOARD_CHANNELS)
-    assert checkpoint["player_features"] == report["player_features"] == list(PLAYER_NAMES)
+    model_config = {"map_channels": channel_count, "player_dim": player_dim}
+    if expansion:
+        model_config["capital_channels"] = (
+            BOARD_CHANNELS.index("tiles.capital=1"), BOARD_CHANNELS.index("tiles.capital=2")
+        )
+        model_config["average_orientations"] = True
+        model_config["factorized_outcomes"] = True
+    assert checkpoint["model_config"] == model_config
+    assert checkpoint["feature_schema"] == report["feature_schema"] == feature_schema
+    assert checkpoint["board_channels"] == report["board_channels"]
+    assert checkpoint["board_channels"][:44] == list(BOARD_CHANNELS)
+    assert checkpoint["player_features"] == report["player_features"]
+    assert checkpoint["player_features"][:24] == list(PLAYER_NAMES)
     model = PolytopiaFairnessCNN(**checkpoint["model_config"]).eval()
     model.load_state_dict(checkpoint["model_state_dict"])
     board, players, mover = encode_observable(
@@ -197,8 +219,21 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, monkeypatch):
         assert scores["per_outcome"][name]["precision"] == pytest.approx(precision)
     assert scores["macro_recall"] == pytest.approx(1 / 3)
     assert (output / "log-loss.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    with (output / "log-loss.csv").open(encoding="utf-8", newline="") as stream:
+        losses = list(csv.DictReader(stream))
+    epoch = report["history"][0]
+    assert losses == [{
+        "epoch": "1",
+        "train_log_loss": str(epoch["train_log_loss"]),
+        "validation_log_loss": str(epoch["validation"]["log_loss"]),
+        "validation_base_rate_log_loss": str(epoch["validation"]["base_rate_log_loss"]),
+        "selected": "1",
+    }]
     summary = (output / "model-report.html").read_text(encoding="utf-8")
     assert 'src="log-loss.png"' in summary
+    assert 'href="log-loss.csv"' in summary
     assert "Test confusion matrix" in summary
-    assert "24 features per seat" in summary
+    assert f"{player_dim} features per seat" in summary
+    if expansion:
+        assert "Evaluation averages probabilities over eight orientations" in summary
     assert json.loads((output / "metrics.json").read_text(encoding="utf-8")) == report

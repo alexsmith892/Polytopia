@@ -18,7 +18,14 @@ import numpy as np
 
 from ..config import ROOT, Config
 from ..storage import json_digest
-from .features import PLAYER_NAMES, SPATIAL_NAMES, TECH_IDS, engineer_features
+from .features import (
+    EXPANSION_SCALAR_NAMES,
+    EXPANSION_SPATIAL_NAMES,
+    PLAYER_NAMES,
+    SPATIAL_NAMES,
+    TECH_IDS,
+    engineer_features,
+)
 from .model import OUTCOMES, PLAYER_FEATURES
 
 DEFAULT_DB = ROOT / "data/fairness.sqlite3"
@@ -27,6 +34,7 @@ FEATURE_CACHE_DIR = ROOT / "data/feature-cache"
 RAW_FEATURE_SCHEMA = "bardur-observable-v1"
 # Bump when the encoded inputs change so earlier cache entries stay isolated.
 FEATURE_SCHEMA = "bardur-observable-v2"
+EXPANSION_FEATURE_SCHEMA = "bardur-observable-v3"
 UPSTREAM_COMMIT = "03b8dd2680e2fbff716e1a14d9857e951b87f0ea"
 TILE_CATEGORIES = {
     "tiles.terrain": (1, 2, 3, 4, 5, 6),
@@ -43,6 +51,13 @@ RAW_BOARD_CHANNELS = (
     "tiles.explored.seat_2",
 )
 BOARD_CHANNELS = RAW_BOARD_CHANNELS + SPATIAL_NAMES
+FEATURE_NAMES = {
+    RAW_FEATURE_SCHEMA: (RAW_BOARD_CHANNELS, PLAYER_FEATURES),
+    FEATURE_SCHEMA: (BOARD_CHANNELS, PLAYER_NAMES),
+    EXPANSION_FEATURE_SCHEMA: (
+        BOARD_CHANNELS + EXPANSION_SPATIAL_NAMES, PLAYER_NAMES + EXPANSION_SCALAR_NAMES,
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -58,7 +73,7 @@ def encode_observable(
     snapshot, board_size: int, *, feature_schema: str = FEATURE_SCHEMA
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Encode a frozen Bardur start. Passing an NPZ path uses the feature cache."""
-    if feature_schema not in (FEATURE_SCHEMA, RAW_FEATURE_SCHEMA):
+    if feature_schema not in FEATURE_NAMES:
         raise ValueError(f"Unknown feature schema: {feature_schema}")
     if isinstance(snapshot, (str, Path)):
         payload = Path(snapshot).read_bytes()
@@ -85,8 +100,10 @@ def encode_observable(
     planes.extend(field("tiles.explored", (2, tiles)))
     board = np.asarray(planes, dtype=np.float32).reshape(-1, board_size, board_size)
 
-    if feature_schema == FEATURE_SCHEMA:
-        engineered = engineer_features(snapshot)
+    if feature_schema != RAW_FEATURE_SCHEMA:
+        engineered = engineer_features(
+            snapshot, include_expansion=feature_schema == EXPANSION_FEATURE_SCHEMA
+        )
         board = np.concatenate((board, engineered.spatial), axis=0)
         return board, engineered.player_features, float(engineered.first_mover[0])
 
@@ -114,8 +131,7 @@ def encode_observable(
 def _read_cached_encoding(
     cache_file: Path, digest: str, board_size: int, feature_schema: str
 ) -> tuple[np.ndarray, np.ndarray, float] | None:
-    channels = BOARD_CHANNELS if feature_schema == FEATURE_SCHEMA else RAW_BOARD_CHANNELS
-    player_names = PLAYER_NAMES if feature_schema == FEATURE_SCHEMA else PLAYER_FEATURES
+    channels, player_names = FEATURE_NAMES[feature_schema]
     try:
         with np.load(io.BytesIO(cache_file.read_bytes()), allow_pickle=False) as cached:
             board, players, mover = cached["board"], cached["players"], cached["first_mover"]
@@ -189,8 +205,12 @@ def _cached_encoding(
     return board, players, mover
 
 
-def load_examples(path: Path, config_id: str | None = None) -> tuple[str, Config, list[MapExample]]:
+def load_examples(
+    path: Path, config_id: str | None = None, *, feature_schema: str = FEATURE_SCHEMA
+) -> tuple[str, Config, list[MapExample]]:
     """Read one frozen experiment in a single read-only SQLite transaction."""
+    if feature_schema not in FEATURE_NAMES:
+        raise ValueError(f"Unknown feature schema: {feature_schema}")
     if not path.is_file():
         raise FileNotFoundError(f"Training database not found: {path}")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
@@ -229,7 +249,7 @@ def load_examples(path: Path, config_id: str | None = None) -> tuple[str, Config
             if len(payload) != length or hashlib.sha256(payload).hexdigest() != digest:
                 raise ValueError(f"Observable artifact checksum mismatch: {digest}")
             board, players, mover = _cached_encoding(
-                payload, digest, config.board_size, FEATURE_SCHEMA
+                payload, digest, config.board_size, feature_schema
             )
             examples.append(MapExample(family, board, players, mover, counts))
     if not examples:

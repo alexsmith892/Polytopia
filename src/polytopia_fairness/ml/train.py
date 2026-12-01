@@ -10,16 +10,15 @@ from torch.utils.data import DataLoader, Dataset, TensorDataset
 
 from ..storage import write_json
 from .data import (
-    BOARD_CHANNELS,
+    FEATURE_NAMES,
     FEATURE_SCHEMA,
     MapExample,
     describe_split,
     load_examples,
     split_examples,
 )
-from .features import PLAYER_NAMES
-from .model import OUTCOMES, PolytopiaFairnessCNN
-from .reporting import write_loss_plot, write_model_report
+from .model import OUTCOMES, PolytopiaFairnessCNN, _orient_board
+from .reporting import write_loss_csv, write_loss_plot, write_model_report
 
 
 class _SquareSymmetries(Dataset):
@@ -37,11 +36,7 @@ class _SquareSymmetries(Dataset):
         map_index, orientation = divmod(index, self.views_per_map)
         board, players, mover, counts = self.maps[map_index]
         quarter_turns, reflect = divmod(orientation, 2)
-        if quarter_turns:
-            board = board.rot90(quarter_turns, (-2, -1))
-        if reflect:
-            board = board.flip((-1,))
-        return board, players, mover, counts
+        return _orient_board(board, quarter_turns, bool(reflect)), players, mover, counts
 
 
 def _batches(
@@ -132,17 +127,28 @@ def train(
     seed: int = 20261129,
     device: str = "cpu",
     augment: bool = False,
+    conv_channels: tuple[int, ...] | None = None,
+    patience: int | None = None,
+    feature_schema: str = FEATURE_SCHEMA,
+    capital_pooling: bool = False,
+    average_orientations: bool = False,
+    factorized_outcomes: bool = False,
+    model_seed: int | None = None,
 ) -> dict:
     """Fit with AdamW, choose an epoch by validation log loss, and save the result."""
     if output.exists():
         raise FileExistsError(f"Training output already exists: {output}")
     if epochs < 1 or batch_size < 1 or not 0 <= seed < 2**63:
         raise ValueError("Use positive epochs and batch size, and a seed in [0, 2**63)")
+    if patience is not None and patience < 1:
+        raise ValueError("Early-stopping patience must be positive")
+    if model_seed is not None and not 0 <= model_seed < 2**63:
+        raise ValueError("Model seed must be in [0, 2**63)")
     if not math.isfinite(learning_rate) or learning_rate <= 0:
         raise ValueError("Learning rate must be finite and positive")
     if device.startswith("cuda") and not torch.cuda.is_available():
         raise ValueError("CUDA is unavailable in this PyTorch environment")
-    config_id, config, examples = load_examples(database, config_id)
+    config_id, config, examples = load_examples(database, config_id, feature_schema=feature_schema)
     splits = split_examples(examples, seed)
     split_details = {name: describe_split(rows) for name, rows in splits.items()}
     print(
@@ -152,8 +158,9 @@ def train(
         ),
         flush=True,
     )
-    torch.manual_seed(seed)
-    generator = torch.Generator().manual_seed(seed)
+    model_seed = seed if model_seed is None else model_seed
+    torch.manual_seed(model_seed)
+    generator = torch.Generator().manual_seed(model_seed)
     train_batches = _batches(splits["train"], batch_size, generator, augment=augment)
     views_per_map = _SquareSymmetries.views_per_map if augment else 1
     game_views_per_epoch = split_details["train"]["games"] * views_per_map
@@ -164,8 +171,25 @@ def train(
     baseline = torch.tensor([train_counts[name] + 1 for name in OUTCOMES], device=device)
     baseline = baseline / baseline.sum()
 
-    model_config = {"map_channels": len(BOARD_CHANNELS), "player_dim": len(PLAYER_NAMES)}
+    board_channels, player_names = FEATURE_NAMES[feature_schema]
+    model_config = {"map_channels": len(board_channels), "player_dim": len(player_names)}
+    if conv_channels is not None:
+        model_config["conv_channels"] = conv_channels
+    if capital_pooling:
+        model_config["capital_channels"] = (
+            board_channels.index("tiles.capital=1"), board_channels.index("tiles.capital=2")
+        )
+    if average_orientations:
+        model_config["average_orientations"] = True
+    if factorized_outcomes:
+        model_config["factorized_outcomes"] = True
     model = PolytopiaFairnessCNN(**model_config).to(device)
+    if factorized_outcomes:
+        with torch.no_grad():
+            seat_1, seat_2, draw = baseline
+            model.prediction_head[-1].bias.copy_(
+                torch.stack((seat_1.log() - seat_2.log(), torch.logit(draw)))
+            )
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
     best_score = math.inf
     history = []
@@ -199,6 +223,9 @@ def train(
         if validation is not None:
             progress += f" validation log loss {score:.4f}"
         print(progress, flush=True)
+        if patience is not None and validation is not None and epoch - best_epoch >= patience:
+            print(f"Early stopping at epoch {epoch}; selected epoch {best_epoch}", flush=True)
+            break
 
     model.load_state_dict(best_weights)
     test = (
@@ -207,9 +234,9 @@ def train(
         else None
     )
     feature_metadata = {
-        "feature_schema": FEATURE_SCHEMA,
-        "board_channels": list(BOARD_CHANNELS),
-        "player_features": list(PLAYER_NAMES),
+        "feature_schema": feature_schema,
+        "board_channels": list(board_channels),
+        "player_features": list(player_names),
     }
     report = {
         **feature_metadata,
@@ -218,14 +245,19 @@ def train(
         "game_config": config.as_dict(),
         "outcomes": list(OUTCOMES),
         "training": {
-            "epochs": epochs,
+            "epochs": len(history),
+            "epoch_limit": epochs,
+            "patience": patience,
             "batch_size": batch_size,
             "learning_rate": learning_rate,
             "seed": seed,
+            "model_seed": model_seed,
             "device": device,
             "torch_version": str(torch.__version__),
             "augmentation": "rotations_and_reflections" if augment else "none",
             "views_per_map": views_per_map,
+            "average_orientations": average_orientations,
+            "factorized_outcomes": factorized_outcomes,
         },
         "splits": split_details,
         "selected_epoch": best_epoch,
@@ -242,16 +274,19 @@ def train(
     }
     output.mkdir(parents=True, exist_ok=False)
     checkpoint_path, report_path = output / "model.pt", output / "metrics.json"
+    loss_csv_path = output / "log-loss.csv"
     plot_path, summary_path = output / "log-loss.png", output / "model-report.html"
     try:
         torch.save(checkpoint, checkpoint_path)
         write_json(report_path, report)
+        write_loss_csv(loss_csv_path, report)
         write_loss_plot(plot_path, report)
         write_model_report(summary_path, report, sum(p.numel() for p in model.parameters()))
     except BaseException:
         for path in (
             checkpoint_path,
             report_path,
+            loss_csv_path,
             plot_path,
             summary_path,
             output / "metrics.json.tmp",

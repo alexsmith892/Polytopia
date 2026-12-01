@@ -49,11 +49,27 @@ SCALAR_NAMES = (
 )
 BASE_PLAYER_NAMES = PLAYER_FEATURES
 PLAYER_NAMES = BASE_PLAYER_NAMES + SCALAR_NAMES
+EXPANSION_SPATIAL_NAMES = (
+    "seat_1_village_population_potential",
+    "seat_2_village_population_potential",
+    "contested_village",
+)
+EXPANSION_SCALAR_NAMES = (
+    "clear_villages_within_5_turns",
+    "contested_villages_within_5_turns",
+    "nearest_two_population_village_turns",
+    "best_village_population_within_5_turns",
+)
+# Resource ID -> starting technology, star cost, and direct population gained.
+RESOURCE_ACTIONS = {
+    1: (HUNTING, 2, 1), 2: (FARMING, 5, 2), 3: (FISHING, 2, 1),
+    5: (MINING, 5, 2), 6: (ORGANIZATION, 2, 1),
+}
 
 
 @dataclass(frozen=True)
 class EngineeredFeatures:
-    """Array schemas are fixed by SPATIAL_NAMES, SCALAR_NAMES and PLAYER_NAMES."""
+    """Base arrays follow SPATIAL_NAMES, SCALAR_NAMES and PLAYER_NAMES in order."""
 
     spatial: NDArray[np.float32]  # [17, H, W], normalized
     scalars: NDArray[np.float32]  # [2, 9], normalized
@@ -187,12 +203,6 @@ def _economic_features(
     capital: int, stars: int, needed: int,
 ) -> tuple[int, float]:
     """Count individually affordable resource actions and direct upgrade cost."""
-    # Resource ID -> (tech, cost, population). Harvest: game, fish, fruit;
-    # resource buildings: crop/farm, metal/mine.
-    resource_actions = {
-        1: (HUNTING, 2, 1), 2: (FARMING, 5, 2), 3: (FISHING, 2, 1),
-        5: (MINING, 5, 2), 6: (ORGANIZATION, 2, 1),
-    }
     count = 0
     options = []
     for i in np.flatnonzero(
@@ -200,7 +210,7 @@ def _economic_features(
         & ((unit_owner == 0) | (unit_owner == seat))
     ):
         choices: list[tuple[int, int]] = []
-        action = resource_actions.get(int(resource[i]))
+        action = RESOURCE_ACTIONS.get(int(resource[i]))
         if action is not None:
             required, price, gain = action
             if tech[required]:
@@ -230,16 +240,20 @@ def engineer_features(
     observable: Mapping[str, NDArray] | str | Path,
     *,
     movement_points: Sequence[int] | None = None,
+    include_expansion: bool = False,
 ) -> EngineeredFeatures:
     """Extract features from one standard turn-zero observable.npz.
 
     movement_points optionally overrides the two starting-unit movement speeds
     for an ablation (e.g. (1, 1)). It does not override Climbing.
+    include_expansion appends village resource and arrival-margin features.
     All seats are physical seats 1/2, not current-turn order. No RNG or labels read.
     """
     if isinstance(observable, (str, Path)):
         with np.load(observable, allow_pickle=False) as state:
-            return engineer_features(state, movement_points=movement_points)
+            return engineer_features(
+                state, movement_points=movement_points, include_expansion=include_expansion
+            )
     state = observable
     if int(_single(state, "turn", ())) != 0:
         raise ValueError("Only pre-action turn-zero states are supported")
@@ -335,6 +349,23 @@ def engineer_features(
     normalized_other[4] /= scale  # signed finite turn difference
     spatial = np.vstack((_scaled_dist(raw_distance, scale), normalized_other))
 
+    if include_expansion:
+        # Count only neutral, empty tiles next to a village. This estimates the
+        # population available from direct actions after capture, before costs.
+        potential = np.zeros((2, n), dtype=np.float32)
+        neutral_tiles = (owner == 0) & (structure == 0)
+        tile_population = np.zeros((2, n), dtype=np.float32)
+        for resource_id, (required, _, gain) in RESOURCE_ACTIONS.items():
+            available = neutral_tiles & (resource == resource_id)
+            tile_population[:, available] = tech[:, [required]] * gain
+        for village in villages:
+            potential[:, village] = tile_population[:, adj[village]].sum(axis=1)
+        contested_villages = both[villages] & (np.abs(diff[villages]) <= 1)
+        contested_plane = np.zeros(n, dtype=np.float32)
+        contested_plane[villages] = contested_villages
+        spatial_raw = np.vstack((spatial_raw, potential, contested_plane))
+        spatial = np.vstack((spatial, potential / 10, contested_plane))
+
     land = np.isin(terrain, (FIELD, FOREST, MOUNTAIN))
     raw_scalars, base = [], []
     for p, c in enumerate(caps):
@@ -353,19 +384,32 @@ def engineer_features(
             float((reachable[p] & land).sum() / max(1, int(land.sum()))),
             usable, cost, float(geo[p, caps[1-p]]),
         ])
+        if include_expansion:
+            nearby = d <= 5
+            village_population = potential[p, villages]
+            productive = d[(village_population >= 2) & np.isfinite(d)]
+            raw_scalars[-1].extend((
+                int((nearby & (cap[1 - p, villages] > d + 1)).sum()),
+                int((nearby & contested_villages).sum()),
+                float(productive.min()) if productive.size else MISSING,
+                float(village_population[nearby].max(initial=0)),
+            ))
         # Standard initial capital income: engine production + capital bonus;
         # no markets, embassies, riots or sieges in the supported starting state.
         income = max(0, int(production[c]) + 1 + min(0, int(progress[c])))
         base.append([*tech[p, list(TECH_IDS)], stars[p] / 10.0, level[c] / 5.0,
                      pop[c] / 10.0, income / 10.0])
     scalars_raw = np.asarray(raw_scalars, np.float32)
-    factors = np.array([scale, scale, 10, 10, 10, 1, 10, 10, scale], np.float32)
+    factors = [scale, scale, 10, 10, 10, 1, 10, 10, scale]
+    if include_expansion:
+        factors.extend((10, 10, scale, 10))
+    factors = np.asarray(factors, dtype=np.float32)
     scalars = np.where(scalars_raw == MISSING, MISSING, scalars_raw / factors)
     players = np.concatenate((np.asarray(base, np.float32), scalars), axis=1)
     return EngineeredFeatures(
-        spatial=spatial.reshape(len(SPATIAL_NAMES), size, size),
+        spatial=spatial.reshape(-1, size, size),
         scalars=scalars, player_features=players,
-        spatial_raw=spatial_raw.reshape(len(SPATIAL_NAMES), size, size),
+        spatial_raw=spatial_raw.reshape(-1, size, size),
         scalars_raw=scalars_raw,
         first_mover=np.array([1 if mover == 1 else -1], np.float32),
     )

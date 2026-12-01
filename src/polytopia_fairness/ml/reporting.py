@@ -1,5 +1,6 @@
 """Render a training run's learning curves and model summary."""
 
+import csv
 from html import escape
 from pathlib import Path
 
@@ -8,6 +9,25 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 OUTCOME_LABELS = {"seat_1_win": "Seat 1 win", "seat_2_win": "Seat 2 win", "draw": "Draw"}
+
+
+def write_loss_csv(path: Path, report: dict) -> None:
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow((
+            "epoch", "train_log_loss", "validation_log_loss", "validation_base_rate_log_loss",
+            "selected",
+        ))
+        for entry in report["history"]:
+            validation = entry["validation"]
+            validation_loss = baseline_loss = None
+            if validation is not None:
+                validation_loss = validation["log_loss"]
+                baseline_loss = validation["base_rate_log_loss"]
+            writer.writerow((
+                entry["epoch"], entry["train_log_loss"], validation_loss, baseline_loss,
+                int(entry["epoch"] == report["selected_epoch"]),
+            ))
 
 
 def write_loss_plot(path: Path, report: dict) -> None:
@@ -82,9 +102,12 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
     augmentation_note = ""
     if views_per_map > 1:
         augmentation_note = (
-            f"<p>Training uses {views_per_map} views per map from rotations and reflections. "
-            "Validation and test use the recorded orientation.</p>"
+            f"<p>Training uses {views_per_map} views per map from rotations and reflections.</p>"
         )
+    if training.get("average_orientations"):
+        augmentation_note += "<p>Evaluation averages probabilities over eight orientations.</p>"
+    elif views_per_map > 1:
+        augmentation_note += "<p>Validation and test use the recorded orientation.</p>"
     config = report["game_config"]
     channels = len(report["board_channels"])
     player_features = len(report["player_features"])
@@ -219,7 +242,8 @@ figcaption {{ font-size: .92rem; color: #46546a; }}
 {augmentation_note}
 <p>Results describe this self-play configuration and split. The test set is evaluated with the saved
  checkpoint after epoch selection.</p>
-<p><a href="metrics.json">Full metrics and split membership</a> ·
+<p><a href="log-loss.csv">Per-epoch log loss (CSV)</a> ·
+ <a href="metrics.json">Full metrics and split membership</a> ·
  <a href="model.pt">Model checkpoint</a></p>
 </main></body></html>
 """
