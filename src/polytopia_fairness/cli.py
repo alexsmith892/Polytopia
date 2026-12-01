@@ -1,7 +1,8 @@
-"""Local commands for environment checks, reproducibility smoke tests, and pilot jobs."""
+"""Local commands for simulation, replay, and fairness model training."""
 
 import argparse
 import json
+import sqlite3
 import statistics
 import time
 from collections import Counter
@@ -182,6 +183,20 @@ def main():
     replay.add_argument(
         "--no-browser", action="store_true", help="Print URL without opening browser"
     )
+    training = commands.add_parser("train", help="Fit the fairness CNN to the handoff database")
+    training.add_argument("--db", type=Path, help="SQLite dataset (default: data/fairness.sqlite3)")
+    training.add_argument("--config-id", help="Frozen configuration ID if the database has several")
+    training.add_argument(
+        "--out", type=Path, default=Path("results"), help="New directory (default: results/)"
+    )
+    training.add_argument("--epochs", type=int, default=20)
+    training.add_argument("--batch-size", type=int, default=16)
+    training.add_argument("--learning-rate", type=float, default=1e-3)
+    training.add_argument("--seed", type=int, default=20261129)
+    training.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    training.add_argument(
+        "--augment", action="store_true", help="Train on all eight rotations and reflections"
+    )
     for name, maps, replicates in (("smoke", 1, 2), ("pilot", 20, 4)):
         command = commands.add_parser(name)
         command.add_argument("--out", type=Path, required=True)
@@ -192,6 +207,44 @@ def main():
         command.add_argument("--round-cap", type=int, help="Override cap for short diagnostics")
     args = parser.parse_args()
     try:
+        if args.command == "train":
+            try:
+                from .ml.data import BUNDLED_CHECKOUT_DB, DEFAULT_DB
+                from .ml.train import train
+            except ModuleNotFoundError as error:
+                if error.name not in {"torch", "matplotlib"}:
+                    raise
+                raise ValueError(
+                    "Install PyTorch and Matplotlib or run with "
+                    "`uv run --locked --with torch --with matplotlib`"
+                ) from error
+
+            database = args.db or DEFAULT_DB
+            if args.db is None and not database.is_file() and BUNDLED_CHECKOUT_DB.is_file():
+                database = BUNDLED_CHECKOUT_DB
+            try:
+                report = train(
+                    database,
+                    args.out,
+                    config_id=args.config_id,
+                    epochs=args.epochs,
+                    batch_size=args.batch_size,
+                    learning_rate=args.learning_rate,
+                    seed=args.seed,
+                    device=args.device,
+                    augment=args.augment,
+                )
+            except (FileNotFoundError, sqlite3.Error) as error:
+                raise ValueError(str(error)) from error
+            print(
+                json.dumps(
+                    {"selected_epoch": report["selected_epoch"], "test": report["test"]}, indent=2
+                )
+            )
+            print(
+                f"Saved model.pt, metrics.json, log-loss.png, and model-report.html in {args.out}"
+            )
+            return
         if args.command == "replay":
             from .replay import export_replay, launch_viewer
 

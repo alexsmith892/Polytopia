@@ -1,0 +1,158 @@
+import numpy as np
+import pytest
+
+from polytopia_fairness.ml.features import (
+    PLAYER_NAMES,
+    SCALAR_NAMES,
+    SPATIAL_NAMES,
+    _bfs,
+    _min_upgrade_cost,
+    engineer_features,
+    movement_graph,
+)
+
+
+def sample(size=5):
+    n = size * size
+    caps = [0, n-1]
+    s = {k: np.zeros((1, n), dtype=np.int32) for k in (
+        'tiles.terrain', 'tiles.structure', 'tiles.resource', 'tiles.owner',
+        'tiles.city', 'tiles.capital', 'tiles.road', 'cities.owner', 'cities.level',
+        'cities.population', 'cities.progress', 'cities.production', 'units.owner', 'units.kind',
+    )}
+    s['tiles.terrain'][:] = 3
+    s['tiles.city'][:] = -1
+    for p, c in enumerate(caps, 1):
+        for key in ('tiles.capital', 'tiles.owner', 'cities.owner', 'units.owner'):
+            s[key][0, c] = p
+        for key in ('tiles.structure', 'cities.level', 'cities.production'):
+            s[key][0, c] = 1
+        s['units.kind'][0, c] = 2
+        s['tiles.city'][0, c] = c
+    s['tiles.structure'][0, [2, n-3]] = 1
+    s['tiles.structure'][0, n//2] = 2
+    s['players.tech'] = np.zeros((1, 2, 128), bool)
+    s['players.tech'][0, :, 0] = True
+    s['players.tech'][0, :, 15] = True
+    s['players.stars'] = np.array([[5, 5]])
+    s['turn'] = np.array([0])
+    s['current_player'] = np.array([1])
+    return s
+
+
+def test_diagonal_and_rider():
+    a = np.full((5, 5), 3)
+    g, _ = movement_graph(a, 1)
+    assert _bfs(g, [0])[24] == 4
+    g, _ = movement_graph(a, 2)
+    assert _bfs(g, [0])[24] == 2
+
+
+def test_forest_stops_and_mountain_blocks():
+    a = np.array([[3, 5, 3, 3]])
+    g, _ = movement_graph(a, 2)
+    assert _bfs(g, [0])[2] == 2
+    assert _bfs(g, [1])[3] == 1
+    a[0, 1] = 4
+    g, _ = movement_graph(a, 2)
+    assert np.isinf(_bfs(g, [0])[3])
+    g, _ = movement_graph(a, 2, climbing=True)
+    assert _bfs(g, [0])[3] == 2
+
+
+def test_road_bonus_and_water_barrier():
+    a = np.array([[3, 5, 3, 3, 3]])
+    g, _ = movement_graph(a, 2, roads=np.ones_like(a, bool))
+    assert _bfs(g, [0])[4] == 1
+    a[0, 2] = 1
+    g, _ = movement_graph(a, 2)
+    assert np.isinf(_bfs(g, [0])[4])
+
+
+def test_upgrade_dynamic_programming():
+    assert _min_upgrade_cost([[(2, 1)], [(2, 1), (7, 1)]], 2) == 4
+    assert _min_upgrade_cost([[(2, 1), (7, 1)]], 2) == -1
+    assert _min_upgrade_cost([[(5, 2)]], 2) == 5
+    assert _min_upgrade_cost([], 0) == 0
+
+
+def test_npz_schema_and_economy(tmp_path):
+    s = sample()
+    s['tiles.resource'][0, [1, 5]] = 1
+    s['tiles.terrain'][0, [1, 5]] = 5
+    s['tiles.owner'][0, [1, 5]] = 1
+    s['tiles.city'][0, [1, 5]] = 0
+    path = tmp_path / 'observable.npz'
+    np.savez_compressed(path, **s)
+    f = engineer_features(path)
+    assert f.spatial.shape == (len(SPATIAL_NAMES), 5, 5)
+    assert f.player_features.shape == (2, len(PLAYER_NAMES))
+    assert f.spatial.dtype == f.player_features.dtype == np.float32
+    assert np.isfinite(f.spatial).all() and np.isfinite(f.player_features).all()
+    assert f.scalars_raw[0, SCALAR_NAMES.index('immediately_usable_resources')] == 2
+    assert f.scalars_raw[0, SCALAR_NAMES.index('first_capital_upgrade_cost')] == 4
+    assert f.scalars_raw[1, SCALAR_NAMES.index('first_capital_upgrade_cost')] == -1
+    assert f.player_features[0, 2] == 1  # Hunting, native ID 15
+    assert f.player_features[0, 14] == pytest.approx(.2)
+    assert f.first_mover.tolist() == [1]
+    s['players.stars'][0, 0] = 1
+    f = engineer_features(s)
+    assert f.scalars_raw[0, 6] == 0 and f.scalars_raw[0, 7] == 4
+
+
+def test_no_targets_and_unreachable_masks():
+    s = sample()
+    s['tiles.structure'][0, 1:-1] = 0
+    s['tiles.terrain'][0, 10:15] = 1
+    f = engineer_features(s)
+    i = SPATIAL_NAMES.index('nearest_village_steps')
+    assert (f.spatial[i] == -1).all()
+    i = SPATIAL_NAMES.index('seat_1_nearest_ruin_turns')
+    assert (f.spatial[i] == -1).all()
+    assert f.scalars_raw[0, 0] == f.scalars_raw[0, 1] == -1
+    assert f.scalars_raw[0, 2:5].tolist() == [0, 0, 0]
+    i = SPATIAL_NAMES.index('seat_1_reachable')
+    assert f.spatial[i, 4, 4] == 0
+    assert f.spatial[i, 0, 0] == 1
+    i = SPATIAL_NAMES.index('capital_1_turns')
+    assert f.spatial[i, 4, 4] == -1
+
+
+def test_speed_override_and_no_leakage():
+    s = sample()
+    s['units.kind'][0, 0] = 3
+    fast = engineer_features(s)
+    slow = engineer_features(s, movement_points=(1, 1))
+    i = SPATIAL_NAMES.index('capital_1_turns')
+    assert fast.spatial_raw[i, 4, 4] < slow.spatial_raw[i, 4, 4]
+    s['seed'] = np.array([12345])
+    s['winner'] = np.array([2])
+    np.testing.assert_array_equal(fast.spatial, engineer_features(s).spatial)
+    s['turn'][:] = 1
+    with pytest.raises(ValueError, match='turn-zero'):
+        engineer_features(s)
+
+
+def test_seat_swap_and_rotation():
+    s = sample()
+    s['units.kind'][0, 0] = 3
+    f = engineer_features(s)
+    # Rotate 180 degrees; remap each ruling-city index as well.
+    r = {k: v.copy() for k, v in s.items()}
+    for k in r:
+        if k.startswith(('tiles.', 'cities.', 'units.')):
+            r[k] = r[k][:, ::-1].copy()
+    r['tiles.city'] = np.where(r['tiles.city'] >= 0, 24-r['tiles.city'], -1)
+    rotated = engineer_features(r)
+    np.testing.assert_array_equal(rotated.spatial, f.spatial[:, ::-1, ::-1])
+    np.testing.assert_array_equal(rotated.player_features, f.player_features)
+    for k in ('tiles.owner', 'tiles.capital', 'cities.owner', 'units.owner'):
+        r[k] = np.where(r[k] > 0, 3-r[k], 0)
+    for k in ('players.tech', 'players.stars'):
+        r[k] = r[k][:, ::-1]
+    r['current_player'][:] = 2
+    swapped = engineer_features(r)
+    np.testing.assert_array_equal(swapped.player_features, rotated.player_features[::-1])
+    np.testing.assert_array_equal(swapped.spatial[4], rotated.spatial[5])
+    np.testing.assert_array_equal(swapped.spatial[15], -rotated.spatial[15])
+    assert swapped.first_mover.tolist() == [-1]

@@ -5,8 +5,8 @@ from a complete initial map under a frozen engine and playing policy. The signed
 imbalance is `P(first wins) - P(second wins)`. These are bot-conditional outcomes,
 not claims about human or optimal-play fairness.
 
-This first development milestone establishes reproducible local simulation.
-There is no fitted fairness predictor yet.
+The [CNN training command](docs/fairness-model.md#train-on-existing-matches)
+fits the model from the handoff SQLite database.
 See [initial validation results](docs/setup-validation.md) for the checks and
 real self-play smoke run completed on the development machine.
 
@@ -167,7 +167,7 @@ Each run contains:
   Bardur starts; it does not cover arbitrary edited starting economies/units.
 - `traces/*.jsonl`: acting seat, round, and encoded action at each decision.
 
-`runs/`, `data/`, build outputs, and environments are ignored by Git. Save raw
+`runs/`, `results/`, `data/`, build outputs, and environments are ignored by Git. Save raw
 artifacts in a shared dataset store separately; commit small reviewed summaries
 to `docs/` when useful. Never split individual games from the same layout family
 across training/validation/test sets.

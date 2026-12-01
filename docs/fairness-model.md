@@ -1,9 +1,59 @@
 # Generalized fairness CNN
 
 This module predicts three outcomes for a two-seat initial position. It is an
-optional PyTorch component and does not change the frozen simulator, policy,
-configuration, dependencies, or existing lockfile. The defaults correspond to
-our proposed hybrid CNN; the other kernel configurations are ablation options.
+optional PyTorch component for the frozen simulator and playing policy. The
+default architecture is the proposed hybrid CNN.
+
+## Train on existing matches
+
+From a bootstrapped checkout, run:
+
+```sh
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --db data/fairness.sqlite3
+```
+
+In a standalone NumPy, PyTorch, and Matplotlib environment, use
+`PYTHONPATH=src python -m polytopia_fairness.cli train` with the same arguments.
+The handoff includes 556 audited games on 139 layout families, with four games
+per map. Omit `--db` to look for `data/fairness.sqlite3` and then
+`data/datasets/fairness.sqlite3`. Choose `--config-id` when a database contains
+multiple frozen configurations.
+
+By default the trainer uses 20 epochs, CPU, and a seeded 70/15/15 split by
+layout family. It selects the checkpoint with the lowest validation log loss.
+Two families allow a training and validation split. A single family uses all
+games for training and saves the final epoch. Pass `--device cuda` to use a
+CUDA-enabled PyTorch environment.
+
+Each run writes a new `results/` directory by default. Use `--out PATH` for
+another run or a custom destination.
+
+Pass `--augment` to train on all eight square-board orientations, including
+the original. The trainer rotates or reflects all spatial planes together and
+keeps the physical seats, player features, first mover, and outcome counts for
+each view. It assigns layout families to splits before augmentation and uses
+the recorded orientation for validation and test. This option assumes the
+outcome probabilities are invariant to board orientation. It yields eight
+times as many training views per epoch at the same batch size.
+
+```sh
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --augment --out results/augmented
+```
+
+- `model.pt` stores the selected weights, architecture arguments, and feature schema.
+- `log-loss.png` shows the learning curves and the saved epoch.
+- `model-report.html` summarizes the model, dataset split, and held-out results.
+- `metrics.json` records split membership, epoch losses, and evaluation metrics.
+  Log loss and Brier score give each map equal weight. Accuracy and the confusion
+  matrix count every game using its map's highest-probability outcome. Confusion
+  matrix rows are actual outcomes and columns are predicted outcomes, in `outcomes`
+  order. The report includes per-outcome and macro precision, recall, and F1.
+
+Read the checkpoint with `torch.load(path, map_location="cpu", weights_only=True)`
+and construct `PolytopiaFairnessCNN(**checkpoint["model_config"])`. Then call
+`model.load_state_dict(checkpoint["model_state_dict"])` and `model.eval()`.
 
 ## Installation and tests
 
@@ -11,6 +61,7 @@ From the repository root, with the existing simulator environment bootstrapped:
 
 ```sh
 uv run --locked --with torch pytest -q tests/test_fairness_model.py
+uv run --locked --with torch --with matplotlib pytest -q tests/test_fairness_training.py
 ```
 
 Alternatively, in a standalone environment with PyTorch and pytest installed,
@@ -79,9 +130,7 @@ labels = torch.tensor([0, 1, 2, 0])
 
 optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
 optimizer.zero_grad()
-loss = torch.nn.functional.cross_entropy(
-    model(board, players, elo, first_mover), labels
-)
+loss = torch.nn.functional.cross_entropy(model(board, players, elo, first_mover), labels)
 loss.backward()
 optimizer.step()
 
@@ -105,23 +154,19 @@ _dict_ for reproducible checkpoints.
 
 ## Data integration and limitations
 
-- Encode organizer-visible pre-action `observable.npz` fields (terrain,
-  resources, structures, capitals, ownership, units, etc.) into a fixed
-  spatial schema. Never use `initial-state.npz`, RNG, or identifiers as inputs.
-- Join successful non-replay attempts from `games.jsonl` to their starting
-  map; encode `seat_1_win`, `seat_2_win`, and `draw` as 0, 1 and 2 respectively.
-  Use the layout-family identifier only for grouping dataset splits.
-- Convert engine seat conventions to the signed `first_mover` input explicitly.
-  Keep physical seat ordering consistent across channels, features and labels.
-- The compact tech vocabulary assumes the selected modern regular-tribe
-  ruleset. Current synthetic data are Bardur-only; broader tribe generation
-  and exact technology-ID mapping are not implemented here.
+- The encoder uses pre-action `observable.npz` fields from the handoff's
+  generated Bardur starts. The checkpoint records the order of terrain,
+  resource, structure, capital, ownership, unit, and explored-tile planes.
+- `map_labels` joins each starting map to the counts of `seat_1_win`,
+  `seat_2_win`, and `draw`. Training uses the multinomial loss so that each game
+  contributes one likelihood term. Layout-family IDs are used for splitting.
+- The encoder maps engine mover seats 1 and 2 to `+1` and `-1` and keeps physical
+  seat order in the board, player features, and outcomes. It uses the pinned
+  rule table's technology IDs and the two generated Bardur capitals for income.
 - Shared player weights do not guarantee seat-swap equivariance. Use consistent
   player-label augmentation, including board channels, ratings, turn order and
   outcome labels; consider explicit equivariance in a later model.
 - Bot draws at the round cap and human draws may be different endpoints. Equal
   Elo inference is conditional on the training population and assumptions of
-  the additive skill model. No trained model or human calibration is supplied.
-
-This change supplies the model and unit tests, not the raw NPZ encoder,
-training dataset, full trainer, or fitted checkpoint.
+  the additive skill model. The handoff's results measure hero self-play on
+  Lakes maps under the shared 100-round cap.
