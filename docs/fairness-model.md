@@ -26,6 +26,14 @@ Two families allow a training and validation split. A single family uses all
 games for training and saves the final epoch. Pass `--device cuda` to use a
 CUDA-enabled PyTorch environment.
 
+The trainer uses `bardur-observable-v2`, combining 27 raw planes and 17 engineered
+planes with 24 features per seat. It saves each encoded map to
+`data/feature-cache/<feature-schema>/<observable-sha256>.npz` and reuses the
+tensors on later runs. Each load verifies the source snapshot against the SQLite
+artifact checksum. Missing or invalid cache files are rebuilt. The
+[feature definitions](../src/polytopia_fairness/ml/engineered-features.md) cover
+travel, reachability, expansion, and starting economy estimates.
+
 Each run writes a new `results/` directory by default. Use `--out PATH` for
 another run or a custom destination.
 
@@ -45,7 +53,7 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
 - `model.pt` stores the selected weights, architecture arguments, and feature schema.
 - `log-loss.png` shows the learning curves and the saved epoch.
 - `model-report.html` summarizes the model, dataset split, and held-out results.
-- `metrics.json` records split membership, epoch losses, and evaluation metrics.
+- `metrics.json` records the feature schema, split membership, epoch losses, and evaluation metrics.
   Log loss and Brier score give each map equal weight. Accuracy and the confusion
   matrix count every game using its map's highest-probability outcome. Confusion
   matrix rows are actual outcomes and columns are predicted outcomes, in `outcomes`
@@ -54,13 +62,16 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
 Read the checkpoint with `torch.load(path, map_location="cpu", weights_only=True)`
 and construct `PolytopiaFairnessCNN(**checkpoint["model_config"])`. Then call
 `model.load_state_dict(checkpoint["model_state_dict"])` and `model.eval()`.
+Pass `checkpoint["feature_schema"]` to `encode_observable` to reproduce the input
+encoding for that checkpoint. Pass the `observable.npz` path to reuse the cache.
+The encoder also supports raw-only v1 checkpoints.
 
 ## Installation and tests
 
 From the repository root, with the existing simulator environment bootstrapped:
 
 ```sh
-uv run --locked --with torch pytest -q tests/test_fairness_model.py
+uv run --locked --with torch pytest -q tests/test_fairness_model.py tests/test_engineered_features.py
 uv run --locked --with torch --with matplotlib pytest -q tests/test_fairness_training.py
 ```
 
@@ -74,21 +85,20 @@ The optional tests skip when PyTorch is unavailable.
 
 | Argument | Shape | Meaning |
 | --- | --- | --- |
-| board | B,C,H,W | Float spatial feature planes, consistent schema |
-| player_features | B,2,15 | Physical seat order, starting tech and economy |
+| board | B,44,H,W | Raw and engineered spatial planes in checkpoint order |
+| player_features | B,2,24 | Starting tech, economy, and engineered features for each physical seat |
 | elo | B,2 | Pre-match Elo ratings; equal ratings for identical bots |
 | first_mover | B,1 | +1 if physical seat 1 starts; -1 if seat 2 starts |
 | returned logits | B,3 | seat_1_win, seat_2_win, draw |
 
 All inputs must be on the same device. The board dtype should match the model
 (e.g. float32). Each batch must have a common spatial size; adaptive pooling
-supports different sizes across batches. The default player vector follows
-`PLAYER_FEATURES`: eleven binary flags in this order (climbing, organization,
+supports different sizes across batches. The first 15 player features follow
+`PLAYER_FEATURES` in this order (climbing, organization,
 hunting, riding, fishing, archery, smithery, farming, philosophy, strategy,
-roads), then stars/10, capital_level/5, capital_population/10, income/10.
-Those economic scales are proposed conventions, not game limits. Resolve
-technology IDs against the exact game version instead of assuming the first
-11 slots of the simulator's 128-slot array. Do not use post-action tech.
+roads), then stars/10, capital_level/5, capital_population/10, and income/10.
+Nine engineered scalars describe access to villages, reachable land, usable
+resources, capital upgrade cost, and capital separation.
 
 ## Architecture
 
@@ -96,7 +106,7 @@ technology IDs against the exact game version instead of assuming the first
 flowchart TD
     M[Board B,C,H,W] --> CNN[5x5 then three 3x3 convs; dilations 1,1,2,2]
     CNN --> P[Adaptive average pool 4x4; flatten; linear to 128]
-    T[Players B,2,15] --> E[Shared MLP 15 to 32 to 16]
+    T[Players B,2,24] --> E[Shared MLP 24 to 32 to 16]
     P --> F[Concatenate 161 features]
     E --> F
     O[First mover B,1] --> F
@@ -120,10 +130,10 @@ tribe and turn order; it is not a causal estimate of map-only advantage.
 import torch
 from polytopia_fairness.ml import PolytopiaFairnessCNN, signed_imbalance
 
-# Example tensors only; replace with encoded initial-state data.
-model = PolytopiaFairnessCNN(map_channels=8)
-board = torch.randn(4, 8, 14, 14)
-players = torch.zeros(4, 2, 15)
+# Example tensors. Use encode_observable for initial-state data.
+model = PolytopiaFairnessCNN(map_channels=44, player_dim=24)
+board = torch.randn(4, 44, 14, 14)
+players = torch.zeros(4, 2, 24)
 elo = torch.tensor([[1600, 1700]] * 4)
 first_mover = torch.ones(4, 1)
 labels = torch.tensor([0, 1, 2, 0])
@@ -143,9 +153,10 @@ fairness = 100 * (1 - imbalance.abs())
 Compare different kernels with the same dataset split and training budget:
 
 ```python
-baseline = PolytopiaFairnessCNN(8, kernel_sizes=(3, 3, 3, 3), dilations=(1, 1, 1, 1))
-large = PolytopiaFairnessCNN(8, kernel_sizes=(5, 5, 5, 5), dilations=(1, 1, 1, 1))
-hybrid = PolytopiaFairnessCNN(8)
+inputs = {"map_channels": 44, "player_dim": 24}
+baseline = PolytopiaFairnessCNN(**inputs, kernel_sizes=(3, 3, 3, 3), dilations=(1, 1, 1, 1))
+large = PolytopiaFairnessCNN(**inputs, kernel_sizes=(5, 5, 5, 5), dilations=(1, 1, 1, 1))
+hybrid = PolytopiaFairnessCNN(**inputs)
 ```
 
 Convolution widths, pool size, embedding sizes, player dimension, dropout and
@@ -155,8 +166,8 @@ _dict_ for reproducible checkpoints.
 ## Data integration and limitations
 
 - The encoder uses pre-action `observable.npz` fields from the handoff's
-  generated Bardur starts. The checkpoint records the order of terrain,
-  resource, structure, capital, ownership, unit, and explored-tile planes.
+  generated Bardur starts. The checkpoint records the order of the raw and
+  engineered planes and the player features.
 - `map_labels` joins each starting map to the counts of `seat_1_win`,
   `seat_2_win`, and `draw`. Training uses the multinomial loss so that each game
   contributes one likelihood term. Layout-family IDs are used for splitting.

@@ -9,31 +9,25 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from time import sleep
+from zipfile import BadZipFile
+from zlib import error as ZlibError
 
 import numpy as np
 
 from ..config import ROOT, Config
 from ..storage import json_digest
-from .model import OUTCOMES, TECHNOLOGIES
+from .features import PLAYER_NAMES, SPATIAL_NAMES, TECH_IDS, engineer_features
+from .model import OUTCOMES, PLAYER_FEATURES
 
 DEFAULT_DB = ROOT / "data/fairness.sqlite3"
 BUNDLED_CHECKOUT_DB = ROOT / "data/datasets/fairness.sqlite3"
-FEATURE_SCHEMA = "bardur-observable-v1"
+FEATURE_CACHE_DIR = ROOT / "data/feature-cache"
+RAW_FEATURE_SCHEMA = "bardur-observable-v1"
+# Bump when the encoded inputs change so earlier cache entries stay isolated.
+FEATURE_SCHEMA = "bardur-observable-v2"
 UPSTREAM_COMMIT = "03b8dd2680e2fbff716e1a14d9857e951b87f0ea"
-# Engine IDs in the pinned rule table.
-TECH_IDS = {
-    "climbing": 20,
-    "organization": 6,
-    "hunting": 15,
-    "riding": 1,
-    "fishing": 10,
-    "archery": 18,
-    "smithery": 24,
-    "farming": 8,
-    "philosophy": 22,
-    "strategy": 7,
-    "roads": 4,
-}
 TILE_CATEGORIES = {
     "tiles.terrain": (1, 2, 3, 4, 5, 6),
     "tiles.resource": tuple(range(1, 10)),
@@ -43,11 +37,12 @@ TILE_CATEGORIES = {
     "units.owner": (1, 2),
     "units.kind": (2,),
 }
-BOARD_CHANNELS = (
+RAW_BOARD_CHANNELS = (
     *(f"{field}={value}" for field, values in TILE_CATEGORIES.items() for value in values),
     "tiles.explored.seat_1",
     "tiles.explored.seat_2",
 )
+BOARD_CHANNELS = RAW_BOARD_CHANNELS + SPATIAL_NAMES
 
 
 @dataclass(frozen=True)
@@ -59,19 +54,26 @@ class MapExample:
     outcome_counts: tuple[int, int, int]
 
 
-def encode_observable(snapshot, board_size: int) -> tuple[np.ndarray, np.ndarray, float]:
-    """Encode a pre-action snapshot from the frozen two-seat Bardur generator."""
+def encode_observable(
+    snapshot, board_size: int, *, feature_schema: str = FEATURE_SCHEMA
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Encode a frozen Bardur start. Passing an NPZ path uses the feature cache."""
+    if feature_schema not in (FEATURE_SCHEMA, RAW_FEATURE_SCHEMA):
+        raise ValueError(f"Unknown feature schema: {feature_schema}")
+    if isinstance(snapshot, (str, Path)):
+        payload = Path(snapshot).read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        return _cached_encoding(payload, digest, board_size, feature_schema)
+
     tiles = board_size**2
 
     def field(name, shape):
         value = snapshot[name]
-        if value.shape != (1, *shape):
-            raise ValueError(f"Unexpected observable shape for {name}: {value.shape}")
-        return value[0]
-
-    mover = int(field("current_player", ()))
-    if field("turn", ()) != 0 or mover not in (1, 2):
-        raise ValueError("Expected a pre-action board and a 1-based moving seat")
+        if value.shape == (1, *shape):
+            return value[0]
+        if value.shape == shape:
+            return value
+        raise ValueError(f"Unexpected observable shape for {name}: {value.shape}")
 
     planes = []
     for name, categories in TILE_CATEGORIES.items():
@@ -83,11 +85,19 @@ def encode_observable(snapshot, board_size: int) -> tuple[np.ndarray, np.ndarray
     planes.extend(field("tiles.explored", (2, tiles)))
     board = np.asarray(planes, dtype=np.float32).reshape(-1, board_size, board_size)
 
+    if feature_schema == FEATURE_SCHEMA:
+        engineered = engineer_features(snapshot)
+        board = np.concatenate((board, engineered.spatial), axis=0)
+        return board, engineered.player_features, float(engineered.first_mover[0])
+
+    mover = int(field("current_player", ()))
+    if field("turn", ()) != 0 or mover not in (1, 2):
+        raise ValueError("Expected a pre-action board and a 1-based moving seat")
     capitals = field("tiles.capital", (tiles,))
     if any(np.count_nonzero(capitals == seat) != 1 for seat in (1, 2)):
         raise ValueError("Expected one capital per seat")
     indices = [np.flatnonzero(capitals == seat)[0] for seat in (1, 2)]
-    tech = field("players.tech", (2, 128))[:, [TECH_IDS[name] for name in TECHNOLOGIES]]
+    tech = field("players.tech", (2, 128))[:, TECH_IDS]
     # Generated starts have one uncontested capital per seat and no other income sources.
     economy = np.column_stack(
         (
@@ -99,6 +109,84 @@ def encode_observable(snapshot, board_size: int) -> tuple[np.ndarray, np.ndarray
     )
     players = np.column_stack((tech, economy)).astype(np.float32)
     return board, players, 1.0 if mover == 1 else -1.0
+
+
+def _read_cached_encoding(
+    cache_file: Path, digest: str, board_size: int, feature_schema: str
+) -> tuple[np.ndarray, np.ndarray, float] | None:
+    channels = BOARD_CHANNELS if feature_schema == FEATURE_SCHEMA else RAW_BOARD_CHANNELS
+    player_names = PLAYER_NAMES if feature_schema == FEATURE_SCHEMA else PLAYER_FEATURES
+    try:
+        with np.load(io.BytesIO(cache_file.read_bytes()), allow_pickle=False) as cached:
+            board, players, mover = cached["board"], cached["players"], cached["first_mover"]
+            if (
+                cached["observable_sha256"].item() == digest
+                and cached["feature_schema"].item() == feature_schema
+                and board.shape == (len(channels), board_size, board_size)
+                and players.shape == (2, len(player_names))
+                and board.dtype == players.dtype == mover.dtype == np.float32
+                and mover.shape == ()
+                and mover.item() in (-1, 1)
+                and np.isfinite(board).all()
+                and np.isfinite(players).all()
+            ):
+                return board, players, float(mover)
+    except (
+        FileNotFoundError,
+        PermissionError,
+        BadZipFile,
+        EOFError,
+        KeyError,
+        TypeError,
+        ValueError,
+        ZlibError,
+    ):
+        # Cache entries are derived data. Rebuild a missing or unreadable entry.
+        pass
+    return None
+
+
+def _cached_encoding(
+    payload: bytes, digest: str, board_size: int, feature_schema: str
+) -> tuple[np.ndarray, np.ndarray, float]:
+    cache_file = FEATURE_CACHE_DIR / feature_schema / f"{digest}.npz"
+    cached = _read_cached_encoding(cache_file, digest, board_size, feature_schema)
+    if cached is not None:
+        return cached
+
+    with np.load(io.BytesIO(payload), allow_pickle=False) as snapshot:
+        board, players, mover = encode_observable(
+            snapshot, board_size, feature_schema=feature_schema
+        )
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    temporary = NamedTemporaryFile(dir=cache_file.parent, suffix=".tmp", delete=False)
+    temporary_path = Path(temporary.name)
+    try:
+        with temporary:
+            np.savez_compressed(
+                temporary,
+                board=board,
+                players=players,
+                first_mover=np.float32(mover),
+                observable_sha256=digest,
+                feature_schema=feature_schema,
+            )
+        for delay in (0.01, 0.05, 0.1):
+            try:
+                temporary_path.replace(cache_file)
+            except PermissionError:
+                # Windows may lock the destination during a concurrent read or publish.
+                sleep(delay)
+                cached = _read_cached_encoding(cache_file, digest, board_size, feature_schema)
+                if cached is not None:
+                    break
+            else:
+                break
+        else:
+            temporary_path.replace(cache_file)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+    return board, players, mover
 
 
 def load_examples(path: Path, config_id: str | None = None) -> tuple[str, Config, list[MapExample]]:
@@ -140,8 +228,9 @@ def load_examples(path: Path, config_id: str | None = None) -> tuple[str, Config
             payload = gzip.decompress(blob)
             if len(payload) != length or hashlib.sha256(payload).hexdigest() != digest:
                 raise ValueError(f"Observable artifact checksum mismatch: {digest}")
-            with np.load(io.BytesIO(payload), allow_pickle=False) as snapshot:
-                board, players, mover = encode_observable(snapshot, config.board_size)
+            board, players, mover = _cached_encoding(
+                payload, digest, config.board_size, FEATURE_SCHEMA
+            )
             examples.append(MapExample(family, board, players, mover, counts))
     if not examples:
         raise ValueError(f"No completed games for configuration {config_id}")

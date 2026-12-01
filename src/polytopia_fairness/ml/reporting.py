@@ -76,7 +76,7 @@ def write_loss_plot(path: Path, report: dict) -> None:
     figure.savefig(path)
 
 
-def write_model_report(path: Path, report: dict, channels: int, parameters: int) -> None:
+def write_model_report(path: Path, report: dict, parameters: int) -> None:
     training = report["training"]
     views_per_map = training.get("views_per_map", 1)
     augmentation_note = ""
@@ -86,6 +86,9 @@ def write_model_report(path: Path, report: dict, channels: int, parameters: int)
             "Validation and test use the recorded orientation.</p>"
         )
     config = report["game_config"]
+    channels = len(report["board_channels"])
+    player_features = len(report["player_features"])
+    feature_schema = escape(report["feature_schema"])
     selected_epoch = report["selected_epoch"]
     validation = report["history"][selected_epoch - 1]["validation"]
     test = report["test"]
@@ -199,8 +202,8 @@ figcaption {{ font-size: .92rem; color: #46546a; }}
  epoch.</figcaption></figure>
 <h2>Model and data</h2>
 <p>The CNN predicts seat 1 win, seat 2 win, and draw probabilities from {channels} pre-action board
- planes, starting player features, and the first moving seat. It has {parameters:,} trainable
- parameters.
+ planes, {player_features} features per seat, and the first moving seat. It uses the
+ <code>{feature_schema}</code> feature schema and has {parameters:,} trainable parameters.
  The dataset contains {escape(config["tribe"])} mirror self-play on {config["board_size"]} ×
  {config["board_size"]} {escape(config["map_type"].title())} maps under a
  {config["round_cap"]}-round cap.

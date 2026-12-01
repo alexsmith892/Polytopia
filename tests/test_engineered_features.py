@@ -1,7 +1,11 @@
+"""Exercise the engineered spatial and player inputs with synthetic starts."""
+
 import numpy as np
 import pytest
 
-from polytopia_fairness.ml.features import (
+pytest.importorskip("torch")
+
+from polytopia_fairness.ml.features import (  # noqa: E402
     PLAYER_NAMES,
     SCALAR_NAMES,
     SPATIAL_NAMES,
@@ -130,6 +134,14 @@ def test_speed_override_and_no_leakage():
     np.testing.assert_array_equal(fast.spatial, engineer_features(s).spatial)
     s['turn'][:] = 1
     with pytest.raises(ValueError, match='turn-zero'):
+        engineer_features(s)
+
+
+def test_rejects_additional_starting_units():
+    s = sample()
+    s['units.owner'][0, 1] = 1
+    s['units.kind'][0, 1] = 2
+    with pytest.raises(ValueError, match='one starting unit per seat'):
         engineer_features(s)
 
 

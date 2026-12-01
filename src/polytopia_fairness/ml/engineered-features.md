@@ -8,30 +8,39 @@ is ordered and named by `SPATIAL_NAMES`, `SCALAR_NAMES` and `PLAYER_NAMES`.
 
 ## Use with the generalized CNN
 
-```python
-import numpy as np
-import torch
-from polytopia_fairness.ml.features import engineer_features, PLAYER_NAMES
-from polytopia_fairness.ml.model import PolytopiaFairnessCNN
+The training command uses the combined `bardur-observable-v2` schema. The shared
+encoder appends the 17 engineered planes to the 27 raw planes and uses the full
+24-feature player vector. For inference, read the schema from the checkpoint.
 
-features = engineer_features("runs/pilot-001/maps/<map-id>/observable.npz")
-# raw_board is the existing raw one-hot map encoding, float32 [C, H, W].
-board = np.concatenate((raw_board, features.spatial), axis=0)
-model = PolytopiaFairnessCNN(map_channels=board.shape[0], player_dim=len(PLAYER_NAMES))
-logits = model(
+```python
+import torch
+from polytopia_fairness.ml import PolytopiaFairnessCNN
+from polytopia_fairness.ml.data import encode_observable
+
+checkpoint = torch.load("results/model.pt", map_location="cpu", weights_only=True)
+board, players, mover = encode_observable(
+    "runs/pilot-001/maps/<map-id>/observable.npz",
+    checkpoint["report"]["game_config"]["board_size"],
+    feature_schema=checkpoint["feature_schema"],
+)
+model = PolytopiaFairnessCNN(**checkpoint["model_config"])
+model.load_state_dict(checkpoint["model_state_dict"])
+model.eval()
+probabilities = model.predict_fairness(
     torch.from_numpy(board).unsqueeze(0),
-    torch.from_numpy(features.player_features).unsqueeze(0),
-    torch.tensor([[0., 0.]]),  # equal-strength bots; actual pre-match Elo for humans
-    torch.from_numpy(features.first_mover).unsqueeze(0),
+    torch.from_numpy(players).unsqueeze(0),
+    torch.tensor([[mover]]),
 )
 ```
 
-For an engineered-spatial-only experiment, set `board = features.spatial`.
-For a raw CNN baseline, retain the raw board and use
-`features.player_features[:, :15]`. For a scalar-only augmentation, retain the
-raw board and use all 24 player features. No model changes are required.
-Use the same normalization, channel order and rules in training and inference.
-The `movement_points=(1, 1)` override can be used as a movement-speed ablation.
+For custom experiments, `engineer_features` provides the engineered spatial
+planes and player vector separately. Use `features.spatial` for an
+engineered-spatial-only experiment. The `bardur-observable-v1` schema supplies
+raw board planes and the first 15 player features for a raw baseline. Pair its
+board with `features.player_features` to add just the engineered scalars.
+The `movement_points=(1, 1)` override supports a movement-speed ablation.
+Match the feature schema and rules used at training time when evaluating a
+checkpoint.
 
 ## Spatial channels (17)
 
@@ -112,8 +121,8 @@ travel, future roads, tech purchases, additional units and diplomacy. A rider
 can cover two field steps per turn; entering forest off-road ends the move;
 mountains require Climbing and end a move. Existing ports and bridges and
 unsupported starting units/terrain are rejected rather than silently modeled
-incorrectly. The code assumes pristine standard starts (one owned starting unit
-on each capital). `observable.npz` is produced before actions; turn zero alone
+incorrectly. The code requires one owned city and one starting unit on each
+seat's capital. `observable.npz` is produced before actions; turn zero alone
 cannot prove that an arbitrary user-supplied state is pristine.
 
 IDs and relevant formulas were checked against the pinned upstream source at
@@ -121,8 +130,9 @@ IDs and relevant formulas were checked against the pinned upstream source at
 `economy.rs`, `structures.rs`, `mapgen.rs`, `lib.rs`, and `gpu/rules.json`).
 The current simulator generates Bardur mirrors; other tribe compatibility
 requires validated initial states under matching rules. Synthetic fixtures test
-behavior, not complete engine parity. Use the original layout-family split and
-cache features once per ordered initial state and feature-schema version.
+behavior, not complete engine parity. Training and file-based inference share a
+persistent feature cache keyed by snapshot checksum and feature schema. Training
+splits by layout family after loading features.
 
 Run tests:
 

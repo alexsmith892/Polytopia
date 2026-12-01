@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from .model import PLAYER_FEATURES
+
 # Pinned engine ABI, not arbitrary categorical indexes.
 SHALLOW, DEEP, FIELD, MOUNTAIN, FOREST = 1, 2, 3, 4, 5
 VILLAGE, RUIN, PORT, BRIDGE = 1, 2, 8, 48
@@ -45,11 +47,7 @@ SCALAR_NAMES = (
     "immediately_usable_resources", "first_capital_upgrade_cost",
     "capital_separation_steps",
 )
-BASE_PLAYER_NAMES = (
-    "climbing", "organization", "hunting", "riding", "fishing", "archery",
-    "smithery", "farming", "philosophy", "strategy", "roads",
-    "stars", "capital_level", "capital_population", "income",
-)
+BASE_PLAYER_NAMES = PLAYER_FEATURES
 PLAYER_NAMES = BASE_PLAYER_NAMES + SCALAR_NAMES
 
 
@@ -281,6 +279,8 @@ def engineer_features(
         raise ValueError("Existing ports and bridges require an extended path model")
     if not np.isin(capital, (0, 1, 2)).all():
         raise ValueError("Only two physical seats are supported")
+    if np.count_nonzero(city_owner) != 2 or np.count_nonzero(unit_owner) != 2:
+        raise ValueError("Expected one owned city and one starting unit per seat")
     caps = []
     speeds = []
     if movement_points is not None and len(movement_points) != 2:

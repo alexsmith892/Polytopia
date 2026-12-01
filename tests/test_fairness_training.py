@@ -6,6 +6,7 @@ import io
 import json
 import sqlite3
 from contextlib import closing
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -15,7 +16,16 @@ pytest.importorskip("matplotlib")
 
 from polytopia_fairness.config import load_config  # noqa: E402
 from polytopia_fairness.ml import PolytopiaFairnessCNN  # noqa: E402
-from polytopia_fairness.ml.data import BOARD_CHANNELS, MapExample, load_examples  # noqa: E402
+from polytopia_fairness.ml.data import (  # noqa: E402
+    BOARD_CHANNELS,
+    FEATURE_SCHEMA,
+    RAW_BOARD_CHANNELS,
+    RAW_FEATURE_SCHEMA,
+    MapExample,
+    encode_observable,
+    load_examples,
+)
+from polytopia_fairness.ml.features import PLAYER_NAMES, engineer_features  # noqa: E402
 from polytopia_fairness.ml.train import _batches, train  # noqa: E402
 from polytopia_fairness.storage import json_digest  # noqa: E402
 
@@ -45,12 +55,19 @@ def test_augmentation_transforms_both_seats_without_changing_labels():
 
 
 @pytest.mark.parametrize("augment", [False, True])
-def test_training_checkpoint_and_family_split(tmp_path, augment):
+def test_training_checkpoint_and_family_split(tmp_path, augment, monkeypatch):
     path = tmp_path / "games.sqlite3"
+    cache_dir = tmp_path / "feature-cache"
+    monkeypatch.setattr("polytopia_fairness.ml.data.FEATURE_CACHE_DIR", cache_dir)
     config = load_config().as_dict()
     config_id = json_digest(config)
     capitals = np.zeros((1, 196), dtype=np.int32)
     capitals[0, [12, 163]] = [1, 2]
+    occupied = (capitals > 0).astype(np.int32)
+    structures = occupied.copy()
+    structures[0, 13] = 1  # Neutral village next to seat 1.
+    ruling_city = np.full_like(capitals, -1)
+    ruling_city[0, [12, 163]] = [12, 163]
     tech = np.zeros((1, 2, 128), dtype=bool)
     tech[:, :, 15] = True
     buffer = io.BytesIO()
@@ -59,19 +76,23 @@ def test_training_checkpoint_and_family_split(tmp_path, augment):
         **{
             "tiles.terrain": np.full_like(capitals, 3),
             "tiles.resource": capitals * 0,
-            "tiles.structure": (capitals > 0).astype(np.int32),
+            "tiles.structure": structures,
             "tiles.capital": capitals,
             "tiles.owner": capitals,
+            "tiles.city": ruling_city,
+            "tiles.road": np.zeros_like(capitals, dtype=bool),
             "units.owner": capitals,
-            "units.kind": (capitals > 0).astype(np.int32) * 2,
+            "units.kind": occupied * 2,
             "tiles.explored": np.zeros((1, 2, 196), dtype=bool),
             "turn": np.array([0]),
             "current_player": np.array([2]),
             "players.tech": tech,
             "players.stars": np.array([[5, 6]]),
-            "cities.level": (capitals > 0).astype(np.int32),
+            "cities.owner": capitals,
+            "cities.level": occupied,
             "cities.population": capitals * 0,
-            "cities.production": (capitals > 0).astype(np.int32),
+            "cities.progress": capitals * 0,
+            "cities.production": occupied,
         },
     )
     raw = buffer.getvalue()
@@ -95,17 +116,50 @@ def test_training_checkpoint_and_family_split(tmp_path, augment):
             )
         db.commit()
 
-    _, _, examples = load_examples(path)
+    with patch("polytopia_fairness.ml.data.engineer_features", wraps=engineer_features) as extract:
+        _, _, examples = load_examples(path)
+    assert extract.call_count == 1  # The four rows share one observable artifact.
+    entry = cache_dir / FEATURE_SCHEMA / f"{digest}.npz"
+    assert entry.is_file()
     example = examples[0]
     assert example.first_mover == -1
     assert example.outcome_counts == (1, 2, 1)
+    assert example.board.shape == (44, 14, 14)
+    assert example.players.shape == (2, 24)
     np.testing.assert_allclose(example.players[:, 2], [1, 1])  # Hunting in model order.
-    np.testing.assert_allclose(example.players[:, -4:], [[0.5, 0.2, 0, 0.2], [0.6, 0.2, 0, 0.2]])
+    np.testing.assert_allclose(
+        example.players[:, 11:15], [[0.5, 0.2, 0, 0.2], [0.6, 0.2, 0, 0.2]]
+    )
+    np.testing.assert_allclose(
+        example.players[:, PLAYER_NAMES.index("nearest_village_turns")], [1 / 13, 11 / 13]
+    )
     capital_2 = example.board[BOARD_CHANNELS.index("tiles.capital=2")]
     assert np.flatnonzero(capital_2).tolist() == [163]
+    assert example.board[BOARD_CHANNELS.index("capital_1_turns"), 0, 13] == pytest.approx(1 / 13)
+    assert np.all(example.board[BOARD_CHANNELS.index("valid_tile")] == 1)
+    with np.load(io.BytesIO(raw), allow_pickle=False) as snapshot:
+        raw_board, raw_players, raw_mover = encode_observable(
+            snapshot, 14, feature_schema=RAW_FEATURE_SCHEMA
+        )
+    np.testing.assert_array_equal(raw_board, example.board[: len(RAW_BOARD_CHANNELS)])
+    np.testing.assert_array_equal(raw_players, example.players[:, :15])
+    assert raw_mover == example.first_mover
+
+    snapshot_path = tmp_path / "observable.npz"
+    snapshot_path.write_bytes(raw)
+    with patch("polytopia_fairness.ml.data.engineer_features", side_effect=AssertionError):
+        board, players, mover = encode_observable(snapshot_path, config["board_size"])
+    np.testing.assert_array_equal(board, example.board)
+    np.testing.assert_array_equal(players, example.players)
+    assert mover == example.first_mover
+
+    entry.write_bytes(b"broken cache")
+    repaired_board, _, _ = encode_observable(snapshot_path, config["board_size"])
+    np.testing.assert_array_equal(repaired_board, example.board)
 
     output = tmp_path / "model"
-    report = train(path, output, epochs=1, batch_size=2, augment=augment)
+    with patch("polytopia_fairness.ml.data.engineer_features", side_effect=AssertionError):
+        report = train(path, output, epochs=1, batch_size=2, augment=augment)
     assert report["training"]["views_per_map"] == (8 if augment else 1)
     assert sum(split["games"] for split in report["splits"].values()) == 16
     assert {tuple(split["layout_families"]) for split in report["splits"].values()} == {
@@ -115,12 +169,19 @@ def test_training_checkpoint_and_family_split(tmp_path, augment):
     }
     assert report["test"]["log_loss"] > 0
     checkpoint = torch.load(output / "model.pt", weights_only=True)
+    assert checkpoint["model_config"] == {"map_channels": 44, "player_dim": 24}
+    assert checkpoint["feature_schema"] == report["feature_schema"] == FEATURE_SCHEMA
+    assert checkpoint["board_channels"] == report["board_channels"] == list(BOARD_CHANNELS)
+    assert checkpoint["player_features"] == report["player_features"] == list(PLAYER_NAMES)
     model = PolytopiaFairnessCNN(**checkpoint["model_config"]).eval()
     model.load_state_dict(checkpoint["model_state_dict"])
+    board, players, mover = encode_observable(
+        snapshot_path, config["board_size"], feature_schema=checkpoint["feature_schema"]
+    )
     probabilities = model.predict_fairness(
-        torch.from_numpy(example.board[None]),
-        torch.from_numpy(example.players[None]),
-        torch.tensor([[example.first_mover]]),
+        torch.from_numpy(board[None]),
+        torch.from_numpy(players[None]),
+        torch.tensor([[mover]]),
     )
     torch.testing.assert_close(probabilities.sum(dim=1), torch.ones(1))
     predicted = probabilities.argmax(dim=1).item()
@@ -139,4 +200,5 @@ def test_training_checkpoint_and_family_split(tmp_path, augment):
     summary = (output / "model-report.html").read_text(encoding="utf-8")
     assert 'src="log-loss.png"' in summary
     assert "Test confusion matrix" in summary
+    assert "24 features per seat" in summary
     assert json.loads((output / "metrics.json").read_text(encoding="utf-8")) == report

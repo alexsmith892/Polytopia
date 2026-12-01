@@ -17,7 +17,8 @@ from .data import (
     load_examples,
     split_examples,
 )
-from .model import OUTCOMES, PLAYER_FEATURES, PolytopiaFairnessCNN
+from .features import PLAYER_NAMES
+from .model import OUTCOMES, PolytopiaFairnessCNN
 from .reporting import write_loss_plot, write_model_report
 
 
@@ -163,7 +164,7 @@ def train(
     baseline = torch.tensor([train_counts[name] + 1 for name in OUTCOMES], device=device)
     baseline = baseline / baseline.sum()
 
-    model_config = {"map_channels": len(BOARD_CHANNELS)}
+    model_config = {"map_channels": len(BOARD_CHANNELS), "player_dim": len(PLAYER_NAMES)}
     model = PolytopiaFairnessCNN(**model_config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
     best_score = math.inf
@@ -205,7 +206,13 @@ def train(
         if splits["test"]
         else None
     )
+    feature_metadata = {
+        "feature_schema": FEATURE_SCHEMA,
+        "board_channels": list(BOARD_CHANNELS),
+        "player_features": list(PLAYER_NAMES),
+    }
     report = {
+        **feature_metadata,
         "database": str(database.resolve()),
         "config_id": config_id,
         "game_config": config.as_dict(),
@@ -226,12 +233,10 @@ def train(
         "test": test,
     }
     checkpoint = {
+        **feature_metadata,
         "schema_version": 1,
         "model_config": model_config,
         "model_state_dict": model.cpu().state_dict(),
-        "feature_schema": FEATURE_SCHEMA,
-        "board_channels": list(BOARD_CHANNELS),
-        "player_features": list(PLAYER_FEATURES),
         "outcomes": list(OUTCOMES),
         "report": report,
     }
@@ -242,9 +247,7 @@ def train(
         torch.save(checkpoint, checkpoint_path)
         write_json(report_path, report)
         write_loss_plot(plot_path, report)
-        write_model_report(
-            summary_path, report, len(BOARD_CHANNELS), sum(p.numel() for p in model.parameters())
-        )
+        write_model_report(summary_path, report, sum(p.numel() for p in model.parameters()))
     except BaseException:
         for path in (
             checkpoint_path,
