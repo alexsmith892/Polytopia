@@ -1,7 +1,7 @@
 """Fit the fairness CNN to outcome counts from verified self-play matches."""
 
 import math
-from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +16,7 @@ from .data import (
     describe_split,
     load_examples,
     split_examples,
+    validation_folds,
 )
 from .model import OUTCOMES, PolytopiaFairnessCNN, _orient_board
 from .reporting import write_loss_csv, write_loss_plot, write_model_report
@@ -116,6 +117,42 @@ def _evaluate(model, batches, device, baseline):
     }
 
 
+@dataclass
+class _Fit:
+    model: PolytopiaFairnessCNN
+    optimizer: torch.optim.Optimizer
+    batches: DataLoader
+    baseline: torch.Tensor
+    game_views: int
+
+    def train_epoch(self, device: str) -> float:
+        self.model.train()
+        accumulated_loss = torch.zeros((), device=device)
+        for board, players, mover, counts in self.batches:
+            board, players, mover, counts = (
+                tensor.to(device) for tensor in (board, players, mover, counts)
+            )
+            self.optimizer.zero_grad()
+            # Each recorded game contributes a likelihood term.
+            loss_sum = -(counts * _log_probabilities(self.model, board, players, mover)).sum()
+            (loss_sum / counts.sum()).backward()
+            self.optimizer.step()
+            accumulated_loss += loss_sum.detach()
+        loss = accumulated_loss.item() / self.game_views
+        if not math.isfinite(loss):
+            raise ValueError("Training loss became non-finite")
+        return loss
+
+
+def _pool_validation(fold_scores: list[dict], sizes: list[int]) -> dict:
+    confusion = np.sum([score["confusion_matrix"] for score in fold_scores], axis=0)
+    return {
+        key: sum(score[key] * size for score, size in zip(fold_scores, sizes, strict=True))
+        / sum(sizes)
+        for key in ("log_loss", "brier_score", "base_rate_log_loss")
+    } | _classification_scores(confusion.tolist())
+
+
 def train(
     database: Path,
     output: Path = Path("results"),
@@ -134,14 +171,17 @@ def train(
     average_orientations: bool = False,
     factorized_outcomes: bool = False,
     model_seed: int | None = None,
+    folds: int = 5,
 ) -> dict:
-    """Fit with AdamW, choose an epoch by validation log loss, and save the result."""
+    """Select the epoch by grouped cross-validation, then refit for the held-out test."""
     if output.exists():
         raise FileExistsError(f"Training output already exists: {output}")
     if epochs < 1 or batch_size < 1 or not 0 <= seed < 2**63:
         raise ValueError("Use positive epochs and batch size, and a seed in [0, 2**63)")
     if patience is not None and patience < 1:
         raise ValueError("Early-stopping patience must be positive")
+    if folds < 2:
+        raise ValueError("Cross-validation requires at least two requested folds")
     if model_seed is not None and not 0 <= model_seed < 2**63:
         raise ValueError("Model seed must be in [0, 2**63)")
     if not math.isfinite(learning_rate) or learning_rate <= 0:
@@ -149,27 +189,18 @@ def train(
     if device.startswith("cuda") and not torch.cuda.is_available():
         raise ValueError("CUDA is unavailable in this PyTorch environment")
     config_id, config, examples = load_examples(database, config_id, feature_schema=feature_schema)
-    splits = split_examples(examples, seed)
-    split_details = {name: describe_split(rows) for name, rows in splits.items()}
+    test_examples = split_examples(examples, seed)["test"]
+    test_families = {example.family for example in test_examples}
+    development = [example for example in examples if example.family not in test_families]
+    fold_examples = validation_folds(development, folds, seed)
+    split_details = {"train": describe_split(development), "test": describe_split(test_examples)}
     print(
-        "Layout families "
-        + ", ".join(
-            f"{name}={len(split['layout_families'])}" for name, split in split_details.items()
-        ),
+        f"Layout families development={len(split_details['train']['layout_families'])}, "
+        f"test={len(test_families)}, validation folds={len(fold_examples)}",
         flush=True,
     )
     model_seed = seed if model_seed is None else model_seed
-    torch.manual_seed(model_seed)
-    generator = torch.Generator().manual_seed(model_seed)
-    train_batches = _batches(splits["train"], batch_size, generator, augment=augment)
     views_per_map = _SquareSymmetries.views_per_map if augment else 1
-    game_views_per_epoch = split_details["train"]["games"] * views_per_map
-    validation_batches = (
-        _batches(splits["validation"], batch_size) if splits["validation"] else None
-    )
-    train_counts = split_details["train"]["outcomes"]
-    baseline = torch.tensor([train_counts[name] + 1 for name in OUTCOMES], device=device)
-    baseline = baseline / baseline.sum()
 
     board_channels, player_names = FEATURE_NAMES[feature_schema]
     model_config = {"map_channels": len(board_channels), "player_dim": len(player_names)}
@@ -183,54 +214,75 @@ def train(
         model_config["average_orientations"] = True
     if factorized_outcomes:
         model_config["factorized_outcomes"] = True
-    model = PolytopiaFairnessCNN(**model_config).to(device)
-    if factorized_outcomes:
-        with torch.no_grad():
-            seat_1, seat_2, draw = baseline
-            model.prediction_head[-1].bias.copy_(
-                torch.stack((seat_1.log() - seat_2.log(), torch.logit(draw)))
-            )
-    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+
+    def initialize_fit(rows: list[MapExample], details: dict) -> _Fit:
+        torch.manual_seed(model_seed)
+        generator = torch.Generator().manual_seed(model_seed)
+        batches = _batches(rows, batch_size, generator, augment=augment)
+        counts = torch.tensor([details["outcomes"][name] + 1 for name in OUTCOMES], device=device)
+        baseline = counts / counts.sum()
+        model = PolytopiaFairnessCNN(**model_config).to(device)
+        if factorized_outcomes:
+            with torch.no_grad():
+                seat_1, seat_2, draw = baseline
+                model.prediction_head[-1].bias.copy_(
+                    torch.stack((seat_1.log() - seat_2.log(), torch.logit(draw)))
+                )
+        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+        return _Fit(model, optimizer, batches, baseline, details["games"] * views_per_map)
+
+    fold_reports = [
+        {"train": describe_split(fitting), "validation": describe_split(validation), "history": []}
+        for fitting, validation in fold_examples
+    ]
+    fold_runs = [
+        (initialize_fit(fitting, fold["train"]), _batches(validation, batch_size))
+        for (fitting, validation), fold in zip(fold_examples, fold_reports, strict=True)
+    ]
+    fold_sizes = [len(validation) for _, validation in fold_examples]
+    training_game_views = sum(fit.game_views for fit, _ in fold_runs)
     best_score = math.inf
+    best_epoch = epochs
     history = []
-    for epoch in range(1, epochs + 1):
-        model.train()
-        accumulated_loss = torch.zeros((), device=device)
-        for board, players, mover, counts in train_batches:
-            board, players, mover, counts = (
-                tensor.to(device) for tensor in (board, players, mover, counts)
-            )
-            optimizer.zero_grad()
-            # Weight by games so replicates contribute individual likelihood terms.
-            loss_sum = -(counts * _log_probabilities(model, board, players, mover)).sum()
-            (loss_sum / counts.sum()).backward()
-            optimizer.step()
-            accumulated_loss += loss_sum.detach()
-        train_loss = accumulated_loss.item() / game_views_per_epoch
-        validation = (
-            _evaluate(model, validation_batches, device, baseline)
-            if validation_batches is not None
-            else None
-        )
-        score = validation["log_loss"] if validation is not None else train_loss
-        if not math.isfinite(train_loss) or not math.isfinite(score):
-            raise ValueError(f"Training loss became non-finite at epoch {epoch}")
-        if validation is None or score < best_score:
+    cv_epochs = epochs if fold_runs else 0
+    for epoch in range(1, cv_epochs + 1):
+        scores = []
+        total_train_loss = 0.0
+        for (fit, batches), fold in zip(fold_runs, fold_reports, strict=True):
+            train_loss = fit.train_epoch(device)
+            validation = _evaluate(fit.model, batches, device, fit.baseline)
+            scores.append(validation)
+            total_train_loss += train_loss * fit.game_views
+            fold["history"].append({
+                "epoch": epoch, "train_log_loss": train_loss, "validation": validation,
+            })
+        validation = _pool_validation(scores, fold_sizes)
+        train_loss = total_train_loss / training_game_views
+        score = validation["log_loss"]
+        if not math.isfinite(score):
+            raise ValueError(f"Cross-validation loss became non-finite at epoch {epoch}")
+        if score < best_score:
             best_score, best_epoch = score, epoch
-            best_weights = deepcopy(model.state_dict())
         history.append({"epoch": epoch, "train_log_loss": train_loss, "validation": validation})
-        progress = f"Epoch {epoch}/{epochs} train log loss {train_loss:.4f}"
-        if validation is not None:
-            progress += f" validation log loss {score:.4f}"
-        print(progress, flush=True)
-        if patience is not None and validation is not None and epoch - best_epoch >= patience:
+        print(
+            f"CV epoch {epoch}/{epochs} train {train_loss:.4f} validation {score:.4f}",
+            flush=True,
+        )
+        if patience is not None and epoch - best_epoch >= patience:
             print(f"Early stopping at epoch {epoch}; selected epoch {best_epoch}", flush=True)
             break
 
-    model.load_state_dict(best_weights)
+    fold_runs.clear()
+    refit = initialize_fit(development, split_details["train"])
+    refit_history = []
+    for epoch in range(1, best_epoch + 1):
+        loss = refit.train_epoch(device)
+        refit_history.append({"epoch": epoch, "train_log_loss": loss, "validation": None})
+        print(f"Final fit epoch {epoch}/{best_epoch} train log loss {loss:.4f}", flush=True)
+    model = refit.model
     test = (
-        _evaluate(model, _batches(splits["test"], batch_size), device, baseline)
-        if splits["test"]
+        _evaluate(model, _batches(test_examples, batch_size), device, refit.baseline)
+        if test_examples
         else None
     )
     feature_metadata = {
@@ -245,8 +297,10 @@ def train(
         "game_config": config.as_dict(),
         "outcomes": list(OUTCOMES),
         "training": {
-            "epochs": len(history),
+            "epochs": len(history) if history else len(refit_history),
             "epoch_limit": epochs,
+            "requested_folds": folds,
+            "folds": len(fold_reports),
             "patience": patience,
             "batch_size": batch_size,
             "learning_rate": learning_rate,
@@ -261,7 +315,9 @@ def train(
         },
         "splits": split_details,
         "selected_epoch": best_epoch,
-        "history": history,
+        "history": history or refit_history,
+        "folds": fold_reports,
+        "refit_history": refit_history,
         "test": test,
     }
     checkpoint = {

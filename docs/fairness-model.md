@@ -20,11 +20,16 @@ per map. Omit `--db` to look for `data/fairness.sqlite3` and then
 `data/datasets/fairness.sqlite3`. Choose `--config-id` when a database contains
 multiple frozen configurations.
 
-By default the trainer uses 20 epochs, CPU, and a seeded 70/15/15 split by
-layout family. It selects the checkpoint with the lowest validation log loss.
-Two families allow a training and validation split. A single family uses all
-games for training and saves the final epoch. Pass `--device cuda` to use a
-CUDA-enabled PyTorch environment.
+By default the trainer uses five layout-family folds and up to 20 epochs on CPU.
+It reserves the same seeded 15% test holdout used by the earlier fixed split.
+Each remaining family appears in validation once, with all its maps kept
+together. The trainer selects the epoch with the lowest pooled out-of-fold log
+loss, refits a fresh CNN on all development maps for that many epochs, then
+evaluates the refit on the test holdout. Set `--folds K` to change the fold count.
+The trainer caps K at the number of available development families. With one
+family, it fits for the requested epochs without validation. With two families,
+it uses two validation folds and has no separate test holdout. Pass `--device
+cuda` to use a CUDA-enabled PyTorch environment.
 
 The trainer uses `bardur-observable-v2`, combining 27 raw planes and 17 engineered
 planes with 24 features per seat. It saves each encoded map to
@@ -66,9 +71,11 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
 - `model.pt` stores the selected weights, architecture arguments, and feature schema.
 - `log-loss.png` shows the learning curves and the saved epoch.
 - `log-loss.csv` records training, validation, and constant-baseline validation log loss for each
-  epoch. `selected` is `1` for the saved epoch, and validation columns are blank without a split.
+  epoch. `selected` marks the chosen epoch, and `refit_train_log_loss` records loss during the
+  final fit. Validation columns are blank when there are fewer than two development families.
 - `model-report.html` summarizes the model, dataset split, and held-out results.
-- `metrics.json` records the feature schema, split membership, epoch losses, and evaluation metrics.
+- `metrics.json` records the feature schema, test and development split, each fold's membership
+  and epoch metrics, pooled out-of-fold scores, and final fit and test metrics.
   Log loss and Brier score give each map equal weight. Accuracy and the confusion
   matrix count every game using its map's highest-probability outcome. Confusion
   matrix rows are actual outcomes and columns are predicted outcomes, in `outcomes`
@@ -81,7 +88,58 @@ Pass `checkpoint["feature_schema"]` to `encode_observable` to reproduce the inpu
 encoding for that checkpoint. Pass the `observable.npz` path to reuse the cache.
 The encoder also supports raw-only v1 checkpoints.
 
-## Expanded dataset comparison
+## Five-fold results
+
+The half-width v3 CNN used channels `16, 32, 64, 64`, expansion features,
+eight-orientation training and evaluation, and a separate draw logit. Five
+layout-family folds covered 331 development maps (1,324 games). The original
+58 test maps (232 games) were held out. Early stopping ended cross-validation
+after epoch 9, and pooled out-of-fold log loss selected epoch 5. A fresh CNN
+then trained on all 331 development maps for five epochs.
+
+| Evaluation | Log loss | Baseline log loss | Brier score | Accuracy | Macro precision | Macro recall | Macro F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pooled out-of-fold validation at epoch 5 | 0.8446 | 0.8960 | 0.5144 | 60.9% (806/1,324) | 40.5% | 43.5% | 41.9% |
+| Held-out test after refit | 0.8203 | 0.9420 | 0.4757 | 64.7% (150/232) | 43.1% | 47.5% | 45.1% |
+
+The baseline uses training outcome frequencies for each fit. Classification
+uses each map's highest-probability outcome for all four games on that map.
+Macro scores average all three outcomes equally. Precision is recorded as
+zero when the model makes zero predictions for an outcome.
+
+| Evaluation | Outcome | Actual games | Predicted games | Precision | Recall | F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Out-of-fold validation | Seat 1 win | 588 | 612 | 60.0% | 62.4% | 61.2% |
+| Out-of-fold validation | Seat 2 win | 646 | 712 | 61.7% | 68.0% | 64.7% |
+| Out-of-fold validation | Draw | 90 | 0 | 0.0% | 0.0% | 0.0% |
+| Held-out test | Seat 1 win | 114 | 116 | 67.2% | 68.4% | 67.8% |
+| Held-out test | Seat 2 win | 97 | 116 | 62.1% | 74.2% | 67.6% |
+| Held-out test | Draw | 21 | 0 | 0.0% | 0.0% | 0.0% |
+
+| Validation fold | Maps | Log loss at epoch 5 |
+| --- | ---: | ---: |
+| 1 | 67 | 0.8939 |
+| 2 | 66 | 0.8338 |
+| 3 | 66 | 0.7738 |
+| 4 | 66 | 0.9330 |
+| 5 | 66 | 0.7876 |
+
+The refit scored lower test log loss than the earlier v3 fixed-split run at
+the same seed (0.8203 versus 0.8771). The refit also used 58 more development
+maps for training, so the comparison combines a change in epoch selection with
+a larger fit. Draw was never the highest-probability outcome in either evaluation.
+
+The run artifacts are in `results/cnn-expansion-v3-half-5fold/`. Reproduce the
+settings with a fresh output directory:
+
+```sh
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --db data/fairness.sqlite3 --device cuda --augment --folds 5 --epochs 12 --patience 4 \
+  --conv-channels 16 32 64 64 --expansion-features --average-orientations \
+  --factorized-outcomes --out results/cnn-expansion-v3-half-5fold-repeat
+```
+
+## Earlier expanded dataset comparison
 
 The 389-map experiment used the same layout families for each comparison
 (273 training, 58 validation, 58 test). Each half-width CNN used eight training
@@ -99,15 +157,6 @@ The v3 model with separate draw and decisive logits improved on the v3 centered
 head at both seeds. The v3 feature gain versus v2 with the same head varied by
 seed. Both v3 checkpoints scored below the earlier half-width CNN's test loss
 of 0.8784, with paired test intervals that include zero.
-
-```sh
-uv run --locked --with torch --with matplotlib polytopia-fairness train \
-  --db data/fairness.sqlite3 --device cuda --augment --epochs 20 --patience 5 \
-  --conv-channels 16 32 64 64 --expansion-features --average-orientations \
-  --factorized-outcomes --out results/cnn-expansion-v3-half-factorized
-```
-
-Use `--model-seed 20261201` and a new output directory for the second seed.
 
 ### Held-out test analysis
 

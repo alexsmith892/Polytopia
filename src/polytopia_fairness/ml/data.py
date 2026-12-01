@@ -272,6 +272,27 @@ def split_examples(examples: list[MapExample], seed: int) -> dict[str, list[MapE
     }
 
 
+def validation_folds(
+    examples: list[MapExample], folds: int, seed: int
+) -> list[tuple[list[MapExample], list[MapExample]]]:
+    """Rotate whole layout families through validation, capping k at the family count."""
+    if folds < 2:
+        raise ValueError("Cross-validation requires at least two requested folds")
+    families = sorted({example.family for example in examples})
+    if len(families) < 2:
+        return []
+    random.Random(seed).shuffle(families)
+    folds = min(folds, len(families))
+    result = []
+    for index in range(folds):
+        validation = set(families[index::folds])
+        result.append((
+            [example for example in examples if example.family not in validation],
+            [example for example in examples if example.family in validation],
+        ))
+    return result
+
+
 def describe_split(examples: list[MapExample]) -> dict:
     counts = [sum(example.outcome_counts[index] for example in examples) for index in range(3)]
     return {

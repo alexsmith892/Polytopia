@@ -26,6 +26,8 @@ from polytopia_fairness.ml.data import (  # noqa: E402
     MapExample,
     encode_observable,
     load_examples,
+    split_examples,
+    validation_folds,
 )
 from polytopia_fairness.ml.features import PLAYER_NAMES, engineer_features  # noqa: E402
 from polytopia_fairness.ml.train import _batches, train  # noqa: E402
@@ -54,6 +56,25 @@ def test_augmentation_transforms_both_seats_without_changing_labels():
     torch.testing.assert_close(features, torch.from_numpy(players).expand(8, -1, -1))
     assert movers.flatten().tolist() == [-1.0] * 8
     assert labels.tolist() == [[1, 2, 3]] * 8
+
+
+def test_layout_folds_cover_each_development_family_once():
+    examples = [
+        MapExample(family, np.empty(0), np.empty(0), 1, (1, 0, 0))
+        for family in ("a", "a", "b", "c", "d", "e", "f", "g")
+    ]
+    test = {example.family for example in split_examples(examples, 3)["test"]}
+    development = [example for example in examples if example.family not in test]
+    seen = set()
+    assert len(validation_folds(development, 5, 3)) == 5
+    for training, validation in validation_folds(development, 5, 3):
+        training_families = {example.family for example in training}
+        validation_families = {example.family for example in validation}
+        assert not (training_families & validation_families)
+        assert not (seen & validation_families)
+        assert not (test & (training_families | validation_families))
+        seen.update(validation_families)
+    assert seen == {example.family for example in development}
 
 
 @pytest.mark.parametrize(("augment", "expansion"), [(False, False), (True, False), (True, True)])
@@ -175,11 +196,24 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
         )
     assert report["training"]["views_per_map"] == (8 if augment else 1)
     assert sum(split["games"] for split in report["splits"].values()) == 16
-    assert {tuple(split["layout_families"]) for split in report["splits"].values()} == {
-        ("a",),
-        ("b",),
-        ("c",),
+    test_families = set(report["splits"]["test"]["layout_families"])
+    development_families = set(report["splits"]["train"]["layout_families"])
+    assert test_families | development_families == {"a", "b", "c"}
+    assert not (test_families & development_families)
+    assert report["training"]["folds"] == 2
+    assert len(report["refit_history"]) == report["selected_epoch"] == 1
+    assert {tuple(fold["validation"]["layout_families"]) for fold in report["folds"]} == {
+        (family,) for family in development_families
     }
+    assert report["history"][0]["validation"]["log_loss"] == pytest.approx(
+        sum(fold["history"][0]["validation"]["log_loss"] * fold["validation"]["maps"]
+            for fold in report["folds"]) / report["splits"]["train"]["maps"]
+    )
+    pooled_counts = np.sum(
+        [fold["history"][0]["validation"]["confusion_matrix"] for fold in report["folds"]],
+        axis=0,
+    )
+    assert report["history"][0]["validation"]["confusion_matrix"] == pooled_counts.tolist()
     assert report["test"]["log_loss"] > 0
     checkpoint = torch.load(output / "model.pt", weights_only=True)
     model_config = {"map_channels": channel_count, "player_dim": player_dim}
@@ -228,10 +262,12 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
         "validation_log_loss": str(epoch["validation"]["log_loss"]),
         "validation_base_rate_log_loss": str(epoch["validation"]["base_rate_log_loss"]),
         "selected": "1",
+        "refit_train_log_loss": str(report["refit_history"][0]["train_log_loss"]),
     }]
     summary = (output / "model-report.html").read_text(encoding="utf-8")
     assert 'src="log-loss.png"' in summary
     assert 'href="log-loss.csv"' in summary
+    assert "Out-of-fold validation" in summary
     assert "Test confusion matrix" in summary
     assert f"{player_dim} features per seat" in summary
     if expansion:

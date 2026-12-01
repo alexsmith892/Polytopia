@@ -190,6 +190,7 @@ def main():
         "--out", type=Path, default=Path("results"), help="New directory (default: results/)"
     )
     training.add_argument("--epochs", type=int, default=20)
+    training.add_argument("--folds", type=int, default=5, help="Layout-family validation folds")
     training.add_argument("--patience", type=int, help="Stop after this many unimproved epochs")
     training.add_argument("--conv-channels", type=int, nargs=4, metavar="WIDTH")
     training.add_argument("--expansion-features", action="store_true", help="Use v3 map features")
@@ -247,6 +248,7 @@ def main():
                     args.out,
                     config_id=args.config_id,
                     epochs=args.epochs,
+                    folds=args.folds,
                     batch_size=args.batch_size,
                     learning_rate=args.learning_rate,
                     seed=args.seed,
@@ -264,7 +266,12 @@ def main():
                 raise ValueError(str(error)) from error
             print(
                 json.dumps(
-                    {"selected_epoch": report["selected_epoch"], "test": report["test"]}, indent=2
+                    {
+                        "folds": report["training"]["folds"],
+                        "selected_epoch": report["selected_epoch"],
+                        "test": report["test"],
+                    },
+                    indent=2,
                 )
             )
             print(

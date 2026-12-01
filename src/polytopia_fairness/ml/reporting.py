@@ -12,11 +12,12 @@ OUTCOME_LABELS = {"seat_1_win": "Seat 1 win", "seat_2_win": "Seat 2 win", "draw"
 
 
 def write_loss_csv(path: Path, report: dict) -> None:
+    refit_losses = {row["epoch"]: row["train_log_loss"] for row in report.get("refit_history", [])}
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow((
             "epoch", "train_log_loss", "validation_log_loss", "validation_base_rate_log_loss",
-            "selected",
+            "selected", "refit_train_log_loss",
         ))
         for entry in report["history"]:
             validation = entry["validation"]
@@ -27,6 +28,7 @@ def write_loss_csv(path: Path, report: dict) -> None:
             writer.writerow((
                 entry["epoch"], entry["train_log_loss"], validation_loss, baseline_loss,
                 int(entry["epoch"] == report["selected_epoch"]),
+                refit_losses.get(entry["epoch"]),
             ))
 
 
@@ -35,6 +37,7 @@ def write_loss_plot(path: Path, report: dict) -> None:
     epochs = [entry["epoch"] for entry in history]
     selected_epoch = report["selected_epoch"]
     selected = history[selected_epoch - 1]
+    using_cv = bool(report.get("folds"))
     figure = Figure(figsize=(9.2, 4.8), dpi=180, facecolor="white")
     FigureCanvasAgg(figure)
     axis = figure.add_subplot()
@@ -43,7 +46,7 @@ def write_loss_plot(path: Path, report: dict) -> None:
         [entry["train_log_loss"] for entry in history],
         color="#285387",
         linewidth=2.1,
-        label="Training",
+        label="Fold training" if using_cv else "Training",
     )
     selected_loss = selected["train_log_loss"]
     if selected["validation"] is not None:
@@ -52,7 +55,7 @@ def write_loss_plot(path: Path, report: dict) -> None:
             [entry["validation"]["log_loss"] for entry in history],
             color="#117566",
             linewidth=2.1,
-            label="Validation",
+            label="Out-of-fold validation" if using_cv else "Validation",
         )
         axis.axhline(
             selected["validation"]["base_rate_log_loss"],
@@ -115,6 +118,14 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
     selected_epoch = report["selected_epoch"]
     validation = report["history"][selected_epoch - 1]["validation"]
     test = report["test"]
+    fold_count = len(report.get("folds", []))
+    validation_label = "Out-of-fold validation" if fold_count else "Validation"
+    evaluation_note = "The test set is evaluated with the saved checkpoint after epoch selection."
+    if fold_count:
+        evaluation_note = (
+            f"Epoch selection uses {fold_count} layout-family folds. The saved model is refit "
+            "on all development maps for the selected number of epochs before test evaluation."
+        )
     splits = report["splits"]
     split_rows = "".join(
         f"<tr><th scope='row'>{name.title()}</th><td>{len(split['layout_families'])}</td>"
@@ -138,7 +149,7 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
             )
         )
         + "</tr>"
-        for name, scores in (("Validation", validation), ("Test", test))
+        for name, scores in ((validation_label, validation), ("Test", test))
         if scores is not None
     )
     if test is not None:
@@ -166,7 +177,7 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
     detail = ""
     scores = test if test is not None else validation
     if scores is not None:
-        scope = "Test" if test is not None else "Validation"
+        scope = "Test" if test is not None else validation_label
         labels = [OUTCOME_LABELS[name] for name in report["outcomes"]]
         class_rows = "".join(
             f"<tr><th scope='row'>{OUTCOME_LABELS[name]}</th><td>{row['precision']:.3f}</td>"
@@ -191,7 +202,8 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
             per-outcome scores are recorded as zero.</p>"""
 
     selection = (
-        "minimum validation log loss" if validation is not None else "the final training epoch"
+        f"minimum {validation_label.lower()} log loss"
+        if validation is not None else "the final training epoch"
     )
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -240,8 +252,7 @@ figcaption {{ font-size: .92rem; color: #46546a; }}
  {training["batch_size"]} maps, and seed {training["seed"]} on {escape(training["device"].upper())}
  using PyTorch {escape(training["torch_version"])}.</p>
 {augmentation_note}
-<p>Results describe this self-play configuration and split. The test set is evaluated with the saved
- checkpoint after epoch selection.</p>
+<p>Results describe this self-play configuration and split. {evaluation_note}</p>
 <p><a href="log-loss.csv">Per-epoch log loss (CSV)</a> ·
  <a href="metrics.json">Full metrics and split membership</a> ·
  <a href="model.pt">Model checkpoint</a></p>
