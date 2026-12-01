@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polytopia fairness CNN model report</title>
+<style>
+body { margin: 0 auto; max-width: 62rem; padding: 2.5rem 1.25rem; color: #17263b;
+       font: 1rem/1.55 system-ui, sans-serif; background: #fff; }
+h1 { margin: 0 0 .45rem; line-height: 1.08; font-size: clamp(2rem, 5vw, 3rem); }
+h2 { margin: 1.5rem 0 .5rem; font-size: 1.25rem; }
+p { margin: .55rem 0 1rem; }
+a { color: #285387; }
+.lead { font-size: 1.12rem; max-width: 55rem; }
+.table { overflow-x: auto; }
+.tables { display: grid; gap: 1.3rem;
+           grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); }
+table { border-collapse: collapse; width: 100%; font-size: .92rem;
+         font-variant-numeric: tabular-nums; }
+th, td { padding: .45rem .65rem; border-bottom: 1px solid #d9e1ea; text-align: right; }
+th:first-child { text-align: left; }
+thead { background: #edf4f8; }
+figure { margin: 1.15rem 0; }
+img { display: block; width: 100%; max-width: 58rem; height: auto; }
+figcaption { font-size: .92rem; color: #46546a; }
+</style></head>
+<body><main><header><h1>Polytopia fairness CNN</h1><p class="lead">The saved CNN scored <strong>0.820</strong> test log loss and the constant baseline scored <strong>0.942</strong>. The CNN's loss was 0.122 lower.</p></header>
+<figure><img src="log-loss.png" width="1656" height="864"
+ alt="Training and available validation log loss by epoch with the saved epoch marked.">
+<figcaption>Epoch 5 of 9 was saved using minimum out-of-fold validation log loss.
+ Training loss is recorded during optimization. Validation loss is evaluated at the end of each
+ epoch.</figcaption></figure>
+<h2>Model and data</h2>
+<p>The CNN predicts seat 1 win, seat 2 win, and draw probabilities from 47 pre-action board
+ planes, 28 features per seat, and the first moving seat. It uses the
+ <code>bardur-observable-v3</code> feature schema and has 224,226 trainable parameters.
+ The dataset contains Bardur mirror self-play on 14 ×
+ 14 Lakes maps under a
+ 100-round cap.
+ Games on the same layout family stay together.</p>
+<div class="table"><table><thead><tr><th scope="col">Split</th><th scope="col">Layout families</th>
+<th scope="col">Maps</th><th scope="col">Games</th><th scope="col">Seat 1 wins</th>
+<th scope="col">Seat 2 wins</th><th scope="col">Draws</th></tr></thead>
+<tbody><tr><th scope='row'>Train</th><td>331</td><td>331</td><td>1324</td><td>588</td><td>646</td><td>90</td></tr><tr><th scope='row'>Test</th><td>58</td><td>58</td><td>232</td><td>114</td><td>97</td><td>21</td></tr></tbody></table></div>
+<h2>Evaluation at the saved epoch</h2><div class="table"><table><thead><tr><th scope="col">Split</th>
+            <th scope="col">Log loss</th><th scope="col">Baseline log loss</th>
+            <th scope="col">Brier</th><th scope="col">Accuracy</th>
+            <th scope="col">Macro precision</th><th scope="col">Macro recall</th>
+            <th scope="col">Macro F1</th></tr></thead><tbody><tr><th scope='row'>Out-of-fold validation</th><td>0.845</td><td>0.896</td><td>0.514</td><td>0.609</td><td>0.405</td><td>0.435</td><td>0.419</td></tr><tr><th scope='row'>Test</th><td>0.820</td><td>0.942</td><td>0.476</td><td>0.647</td><td>0.431</td><td>0.475</td><td>0.451</td></tr></tbody></table></div>
+            <p>The baseline uses training outcome frequencies with one added count per class.
+            Log loss and multiclass Brier score give each map equal weight.</p><div class="tables"><section><h2>Test outcomes</h2><div class="table">
+            <table><thead><tr><th scope="col">Outcome</th><th scope="col">Precision</th>
+            <th scope="col">Recall</th><th scope="col">F1</th><th scope="col">Games</th>
+            </tr></thead>
+            <tbody><tr><th scope='row'>Seat 1 win</th><td>0.672</td><td>0.684</td><td>0.678</td><td>114</td></tr><tr><th scope='row'>Seat 2 win</th><td>0.621</td><td>0.742</td><td>0.676</td><td>97</td></tr><tr><th scope='row'>Draw</th><td>0.000</td><td>0.000</td><td>0.000</td><td>21</td></tr></tbody></table></div></section>
+            <section><h2>Test confusion matrix</h2><div class="table"><table><thead><tr>
+            <th scope="col">Actual / predicted</th><th scope='col'>Seat 1 win</th><th scope='col'>Seat 2 win</th><th scope='col'>Draw</th></tr></thead>
+            <tbody><tr><th scope='row'>Seat 1 win</th><td>78</td><td>36</td><td>0</td></tr><tr><th scope='row'>Seat 2 win</th><td>25</td><td>72</td><td>0</td></tr><tr><th scope='row'>Draw</th><td>13</td><td>8</td><td>0</td></tr></tbody></table></div></section></div>
+            <p>Classification uses the highest-probability outcome for each map and counts every
+            game on that map. Macro metrics average all three outcomes equally. Undefined
+            per-outcome scores are recorded as zero.</p>
+<h2>Training settings</h2><p>AdamW with learning rate 0.001, batch size
+ 16 maps, and seed 20261129 on CUDA
+ using PyTorch 2.11.0+cu128.</p>
+<p>Training uses 8 views per map from rotations and reflections.</p><p>Evaluation averages probabilities over eight orientations.</p>
+<p>Results describe this self-play configuration and split. Epoch selection uses 5 layout-family folds. The saved model is refit on all development maps for the selected number of epochs before test evaluation.</p>
+<p><a href="log-loss.csv">Per-epoch log loss (CSV)</a> ·
+ <a href="metrics.json">Full metrics and split membership</a> ·
+ <a href="model.pt">Model checkpoint</a></p>
+</main></body></html>
