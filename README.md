@@ -265,6 +265,32 @@ See [dataset usage, append, training access, and replay](docs/dataset.md) and
 [time- and space-bounded collection](docs/data-collection.md). Import is safe
 to repeat; conflicting results are rejected and failed attempts are excluded.
 
+## Logistic fairness baseline
+
+Fit the regularized three-outcome baseline from the combined dataset, then score
+any saved `layout.npz` without launching the simulator:
+
+```bash
+uv run --locked python -m polytopia_fairness.model train \
+  --out data/models/logistic-v2.json
+uv run --locked python -m polytopia_fairness.model score \
+  runs/example/maps/MAP_ID/layout.npz --model data/models/logistic-v2.json
+uv run --locked python -m polytopia_fairness.model audit-run \
+  runs/fresh-audit --model data/models/logistic-v2.json \
+  --out data/models/logistic-v2-audit.json
+```
+
+Deterministic five-fold cross-validation keeps each `layout_family_id` wholly
+inside one fold and selects the L2 penalty by out-of-fold log loss. The artifact
+records fold assignments, standardization, coefficients, constant-prior
+comparison, log loss, Brier score, and a paired family bootstrap. Features
+include local resource population potential, exponentially distance-weighted
+village and ruin access, resource-specific proximity, nearby terrain, connected
+starting land, capital separation, weighted early-expansion paths and territory,
+and opponent-proximity interactions. Seat-specific quantities enter as
+first-minus-second differences plus totals. Use `audit-run` only on a fresh,
+replay-verified run that was not used to select or fit the model.
+
 ## Development and attribution
 
 Use feature branches, focused commits, and reviewed changes to dependency locks

@@ -334,6 +334,7 @@ source = { editable = "." }
 dependencies = [
     { name = "polytopia-bot" },
     { name = "polytopia-engine-rs" },
+    { name = "scipy" },
 ]
 
 [package.optional-dependencies]
@@ -352,6 +353,7 @@ requires-dist = [
     { name = "jax", extras = ["cuda12"], marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = "==0.11.2" },
     { name = "polytopia-bot", editable = "vendor/polytopia-bot" },
     { name = "polytopia-engine-rs", directory = "vendor/polytopia-bot/engine-rs" },
+    { name = "scipy", specifier = ">=1.14,<2" },
 ]
 provides-extras = ["cuda"]
 

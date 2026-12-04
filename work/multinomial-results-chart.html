@@ -1,0 +1,197 @@
+<section id="multinomial-results-chart" aria-labelledby="multinomial-results-title">
+  <style>
+    #multinomial-results-chart {
+      width: 100%;
+      color: var(--foreground);
+    }
+    #multinomial-results-chart .chart-heading {
+      margin-bottom: 4px;
+    }
+    #multinomial-results-chart .chart-subtitle,
+    #multinomial-results-chart .chart-note {
+      color: var(--muted-foreground);
+    }
+    #multinomial-results-chart .chart-wrap {
+      width: 100%;
+      margin-top: 12px;
+    }
+    #multinomial-results-chart svg {
+      display: block;
+      width: 100%;
+      overflow: visible;
+    }
+    #multinomial-results-chart svg text {
+      fill: var(--foreground);
+      font-size: 12px;
+      font-weight: 400;
+    }
+    #multinomial-results-chart svg .muted {
+      fill: var(--muted-foreground);
+    }
+    #multinomial-results-chart svg .value {
+      font-weight: 500;
+    }
+    #multinomial-results-chart svg .axis,
+    #multinomial-results-chart svg .grid,
+    #multinomial-results-chart svg .frame {
+      stroke: var(--border);
+      shape-rendering: crispEdges;
+    }
+    #multinomial-results-chart svg .bar-baseline {
+      fill: var(--muted);
+    }
+    #multinomial-results-chart svg .bar-cv {
+      fill: var(--viz-series-1);
+    }
+    #multinomial-results-chart svg .bar-audit {
+      fill: var(--viz-series-2);
+    }
+    #multinomial-results-chart svg .interval {
+      stroke: var(--foreground);
+      stroke-width: 2;
+    }
+  </style>
+
+  <h2 id="multinomial-results-title" class="chart-heading">Multinomial logistic regression accuracy</h2>
+  <div class="chart-subtitle">Performance remained near 61% on a separate, untouched audit set.</div>
+  <div class="chart-wrap">
+    <svg role="img" aria-labelledby="multinomial-chart-svg-title multinomial-chart-svg-desc">
+      <title id="multinomial-chart-svg-title">Predictive accuracy for the multinomial logistic regression</title>
+      <desc id="multinomial-chart-svg-desc">The constant baseline achieved 44.2 percent accuracy. Grouped five-fold cross-validation achieved 61.0 percent across 1,556 games on 389 maps. A fresh audit achieved 60.8 percent across 240 games on 60 maps, with a 95 percent bootstrap interval from 51.3 to 70.4 percent.</desc>
+    </svg>
+  </div>
+  <div class="chart-note text-small">Whisker: fresh-audit 95% map-bootstrap interval. The frozen model was trained only on the 1,556-game development set.</div>
+
+  <script>
+    (() => {
+      const root = document.getElementById("multinomial-results-chart");
+      const wrap = root.querySelector(".chart-wrap");
+      const svg = root.querySelector("svg");
+      const ns = "http://www.w3.org/2000/svg";
+      const rows = [
+        { label: "Constant baseline", detail: "development folds", value: 44.22, className: "bar-baseline" },
+        { label: "Grouped 5-fold CV", detail: "1,556 games · 389 maps", value: 60.99, className: "bar-cv" },
+        { label: "Fresh audit", detail: "240 games · 60 maps", value: 60.83, low: 51.25, high: 70.42, className: "bar-audit" }
+      ];
+
+      function element(name, attributes = {}, text = "") {
+        const node = document.createElementNS(ns, name);
+        Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+        if (text) node.textContent = text;
+        return node;
+      }
+
+      function draw() {
+        const width = Math.max(320, Math.round(wrap.getBoundingClientRect().width));
+        const height = 330;
+        const margin = { top: 20, right: width < 430 ? 45 : 62, bottom: 55, left: width < 430 ? 104 : 154 };
+        const plotWidth = width - margin.left - margin.right;
+        const plotTop = margin.top;
+        const plotBottom = 252;
+        const maximum = 75;
+        const x = value => margin.left + (value / maximum) * plotWidth;
+        svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+        svg.setAttribute("height", height);
+
+        Array.from(svg.children).forEach(node => {
+          if (node.tagName !== "title" && node.tagName !== "desc") node.remove();
+        });
+
+        svg.appendChild(element("rect", {
+          x: margin.left,
+          y: plotTop,
+          width: plotWidth,
+          height: plotBottom - plotTop,
+          fill: "none",
+          class: "frame"
+        }));
+
+        [0, 25, 50, 75].forEach(tick => {
+          const tickX = x(tick);
+          svg.appendChild(element("line", {
+            x1: tickX,
+            x2: tickX,
+            y1: plotTop,
+            y2: plotBottom,
+            class: "grid",
+            "stroke-width": 1
+          }));
+          svg.appendChild(element("text", {
+            x: tickX,
+            y: plotBottom + 23,
+            "text-anchor": tick === 0 ? "start" : tick === 75 ? "end" : "middle",
+            class: "muted"
+          }, `${tick}%`));
+        });
+
+        rows.forEach((row, index) => {
+          const centerY = 64 + index * 78;
+          const barHeight = 30;
+          const barEnd = x(row.value);
+          svg.appendChild(element("text", {
+            x: margin.left - 10,
+            y: centerY - 4,
+            "text-anchor": "end"
+          }, row.label));
+          svg.appendChild(element("text", {
+            x: margin.left - 10,
+            y: centerY + 14,
+            "text-anchor": "end",
+            class: "muted"
+          }, width < 430 && row.detail.includes("·") ? row.detail.replace(" · ", "/") : row.detail));
+          svg.appendChild(element("rect", {
+            x: margin.left,
+            y: centerY - barHeight / 2,
+            width: Math.max(1, barEnd - margin.left),
+            height: barHeight,
+            class: row.className
+          }));
+          const labelInside = barEnd + 46 > width - margin.right;
+          svg.appendChild(element("text", {
+            x: labelInside ? barEnd - 7 : barEnd + 7,
+            y: centerY + 4,
+            "text-anchor": labelInside ? "end" : "start",
+            class: "value"
+          }, `${row.value.toFixed(1)}%`));
+
+          if (row.low !== undefined) {
+            const lowX = x(row.low);
+            const highX = x(row.high);
+            svg.appendChild(element("line", {
+              x1: lowX,
+              x2: highX,
+              y1: centerY,
+              y2: centerY,
+              class: "interval"
+            }));
+            svg.appendChild(element("line", {
+              x1: lowX,
+              x2: lowX,
+              y1: centerY - 9,
+              y2: centerY + 9,
+              class: "interval"
+            }));
+            svg.appendChild(element("line", {
+              x1: highX,
+              x2: highX,
+              y1: centerY - 9,
+              y2: centerY + 9,
+              class: "interval"
+            }));
+          }
+        });
+
+        svg.appendChild(element("text", {
+          x: margin.left + plotWidth / 2,
+          y: 308,
+          "text-anchor": "middle",
+          class: "axis-title",
+          "data-axis": "x"
+        }, "Outcome prediction accuracy (%)"));
+      }
+
+      draw();
+      new ResizeObserver(draw).observe(wrap);
+    })();
+  </script>
+</section>

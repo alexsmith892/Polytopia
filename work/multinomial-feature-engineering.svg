@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title description">
+  <title id="title">Multinomial Logistic Regression Feature Engineering</title>
+  <desc id="description">A flow diagram showing how a turn-zero Polytopia map is converted into 61 engineered features.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L12,6 L0,12 z" fill="#2996c8"/>
+    </marker>
+    <style>
+      .title { font: 700 34px Arial, sans-serif; fill: #171717; }
+      .panel { fill: #1f1f1f; }
+      .node { fill: #292929; stroke: #2996c8; stroke-width: 2; }
+      .node-title { font: 700 22px Arial, sans-serif; fill: #f4f4f4; text-anchor: middle; }
+      .node-text { font: 400 18px Arial, sans-serif; fill: #d9d9d9; text-anchor: middle; }
+      .node-count { font: 700 20px Arial, sans-serif; fill: #70c7ef; text-anchor: middle; }
+      .arrow { fill: none; stroke: #2996c8; stroke-width: 2.5; marker-end: url(#arrow); }
+      .formula { font: 400 17px Arial, sans-serif; fill: #a9ddf5; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <rect width="1920" height="1080" fill="#ffffff"/>
+  <text x="960" y="48" class="title" text-anchor="middle" text-decoration="underline">Multinomial Logistic Regression Feature Engineering</text>
+  <rect x="30" y="72" width="1860" height="978" class="panel"/>
+
+  <!-- Connectors behind nodes -->
+  <path class="arrow" d="M960 202 C960 230,280 215,280 260"/>
+  <path class="arrow" d="M960 202 C960 232,700 220,700 260"/>
+  <path class="arrow" d="M960 202 C960 232,1120 220,1120 260"/>
+  <path class="arrow" d="M960 202 C960 230,1540 215,1540 260"/>
+
+  <path class="arrow" d="M280 472 C280 535,690 505,690 560"/>
+  <path class="arrow" d="M700 472 C700 505,820 515,820 560"/>
+  <path class="arrow" d="M1120 472 C1120 520,970 515,970 560"/>
+
+  <path class="arrow" d="M850 660 C850 696,600 680,600 720"/>
+  <path class="arrow" d="M850 660 C850 696,1060 680,1060 720"/>
+  <path class="arrow" d="M1540 472 L1540 565"/>
+
+  <path class="arrow" d="M600 835 C600 895,835 870,835 915"/>
+  <path class="arrow" d="M1060 835 C1060 875,975 880,975 915"/>
+  <path class="arrow" d="M1540 690 C1540 875,1110 860,1110 915"/>
+
+  <!-- Input -->
+  <rect x="770" y="105" width="380" height="97" rx="3" class="node"/>
+  <text x="960" y="137" class="node-title">Turn-zero map layout</text>
+  <text x="960" y="166" class="node-text">Terrain · structures · resources</text>
+  <text x="960" y="190" class="node-text">Ordered capital locations</text>
+
+  <!-- Feature groups -->
+  <rect x="70" y="260" width="420" height="212" rx="3" class="node"/>
+  <text x="280" y="296" class="node-count">15 measurements per seat</text>
+  <text x="280" y="328" class="node-title">Local economy and terrain</text>
+  <text x="280" y="362" class="node-text">Starting resource-population potential</text>
+  <text x="280" y="388" class="node-text">Resources within 2 tiles</text>
+  <text x="280" y="414" class="node-text">Nearby water, mountains, and forests</text>
+  <text x="280" y="440" class="node-text">Animal, fish, metal, fruit, and starfish</text>
+  <text x="280" y="462" class="formula">Each resource measured within 2 and 4 tiles</text>
+
+  <rect x="490" y="260" width="420" height="212" rx="3" class="node"/>
+  <text x="700" y="296" class="node-count">7 measurements per seat</text>
+  <text x="700" y="328" class="node-title">Village and ruin access</text>
+  <text x="700" y="364" class="node-text">Nearest village and nearest ruin</text>
+  <text x="700" y="392" class="node-text">Village counts within 2 and 4 tiles</text>
+  <text x="700" y="420" class="node-text">Ruin count within 4 tiles</text>
+  <text x="700" y="448" class="node-text">Distance-weighted access values</text>
+
+  <rect x="910" y="260" width="420" height="212" rx="3" class="node"/>
+  <text x="1120" y="296" class="node-count">7 measurements per seat</text>
+  <text x="1120" y="328" class="node-title">Movement and territory</text>
+  <text x="1120" y="364" class="node-text">Reachable starting land</text>
+  <text x="1120" y="392" class="node-text">Weighted early-expansion paths</text>
+  <text x="1120" y="420" class="node-text">Expected tiles, villages, ruins,</text>
+  <text x="1120" y="448" class="node-text">resources, and village path cost</text>
+
+  <rect x="1330" y="260" width="420" height="212" rx="3" class="node"/>
+  <text x="1540" y="296" class="node-count">3 contextual measurements</text>
+  <text x="1540" y="328" class="node-title">Capital relationship</text>
+  <text x="1540" y="366" class="node-text">Chebyshev distance between capitals</text>
+  <text x="1540" y="396" class="node-text">Opponent proximity</text>
+  <text x="1540" y="426" class="node-text">Village-access advantage</text>
+  <text x="1540" y="452" class="formula">× opponent proximity interaction</text>
+
+  <!-- Seat feature combination -->
+  <rect x="620" y="560" width="460" height="100" rx="3" class="node"/>
+  <text x="850" y="599" class="node-count">29 measurements per seat</text>
+  <text x="850" y="632" class="node-text">Economy + access + movement and territory</text>
+
+  <rect x="400" y="720" width="400" height="115" rx="3" class="node"/>
+  <text x="600" y="763" class="node-count">29 difference features</text>
+  <text x="600" y="799" class="node-title">Seat 1 − Seat 2</text>
+  <text x="600" y="825" class="formula">Relative starting advantage</text>
+
+  <rect x="860" y="720" width="400" height="115" rx="3" class="node"/>
+  <text x="1060" y="763" class="node-count">29 total features</text>
+  <text x="1060" y="799" class="node-title">Seat 1 + Seat 2</text>
+  <text x="1060" y="825" class="formula">Overall map richness and difficulty</text>
+
+  <rect x="1340" y="565" width="400" height="125" rx="3" class="node"/>
+  <text x="1540" y="607" class="node-count">3 global/context features</text>
+  <text x="1540" y="642" class="node-text">Distance · proximity · interaction</text>
+  <text x="1540" y="671" class="formula">Added directly to the feature vector</text>
+
+  <!-- Final vector -->
+  <rect x="710" y="915" width="500" height="105" rx="3" class="node"/>
+  <text x="960" y="956" class="node-count">61-feature map vector</text>
+  <text x="960" y="989" class="node-title">58 seat-derived + 3 contextual</text>
+  <text x="960" y="1015" class="formula">Standardized before multinomial logistic regression</text>
+</svg>
