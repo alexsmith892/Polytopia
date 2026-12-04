@@ -43,7 +43,7 @@ def provenance(config: Config) -> dict:
     if git("status", "--porcelain", directory=upstream):
         raise ValueError("Upstream submodule has local modifications")
     if file_digest(config.checkpoint_path) != config.checkpoint_sha256:
-        raise ValueError("Hero checkpoint SHA-256 mismatch")
+        raise ValueError("Policy checkpoint SHA-256 mismatch")
     return {
         "upstream_commit": revision,
         "checkpoint_sha256": config.checkpoint_sha256,
@@ -62,6 +62,24 @@ def provenance(config: Config) -> dict:
             for package in ("jax", "jaxlib", "numpy", "polytopia-engine-rs")
         },
     }
+
+
+def make_engine(config: Config, games: int):
+    from polytopia_bot.gpu import ENGINE_REVISION
+    from polytopia_bot.ruleset import rules_json
+    from polytopia_engine_rs import GameBatch
+
+    return GameBatch(
+        config.board_size,
+        games,
+        rules_json(),
+        ENGINE_REVISION,
+        config.round_cap,
+        config.no_resign,
+        config.max_actions,
+        config.players,
+        config.no_peace,
+    )
 
 
 def adjudicate(state: dict, cap: int) -> dict:
@@ -90,17 +108,14 @@ def adjudicate(state: dict, cap: int) -> dict:
 class Simulator:
     """One checkpoint load/JIT per process, reused across independently seeded games."""
 
-    def __init__(self, config: Config):
-        # Set before importing JAX. This initial environment is deliberately CPU-only.
-        os.environ.setdefault("JAX_PLATFORMS", "cpu")
+    def __init__(self, config: Config, *, games: int = 1, platform: str = "cpu"):
+        # Set before importing JAX. The original single-game runner defaults to CPU.
+        os.environ.setdefault("JAX_PLATFORMS", platform)
         import jax
-        from polytopia_bot.gpu import ENGINE_REVISION
         from polytopia_bot.rl import network
         from polytopia_bot.rl.cpu_engine import view_features, view_layout
         from polytopia_bot.rl.distributed import checkpoint_template
         from polytopia_bot.rl.runner import load_checkpoint
-        from polytopia_bot.ruleset import rules_json
-        from polytopia_engine_rs import GameBatch
 
         self.config = config
         self.provenance = provenance(config)
@@ -108,17 +123,7 @@ class Simulator:
         self.params = load_checkpoint(
             config.checkpoint_path, checkpoint_template(config.checkpoint_path)
         )
-        self.engine = GameBatch(
-            config.board_size,
-            1,
-            rules_json(),
-            ENGINE_REVISION,
-            config.round_cap,
-            config.no_resign,
-            config.max_actions,
-            config.players,
-            config.no_peace,
-        )
+        self.engine = make_engine(config, games)
         layout = view_layout(config.board_size, config.players)
         if [name for name, _ in layout] != list(self.engine.view_fields()):
             raise RuntimeError("Rust and Python observation layouts differ")

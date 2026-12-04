@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset, TensorDataset
 
+from ..config import Config
 from ..storage import write_json
 from .data import (
     FEATURE_NAMES,
@@ -172,6 +173,7 @@ def train(
     factorized_outcomes: bool = False,
     model_seed: int | None = None,
     folds: int = 5,
+    prepared: tuple[str, Config, list[MapExample]] | None = None,
 ) -> dict:
     """Select the epoch by grouped cross-validation, then refit for the held-out test."""
     if output.exists():
@@ -188,7 +190,9 @@ def train(
         raise ValueError("Learning rate must be finite and positive")
     if device.startswith("cuda") and not torch.cuda.is_available():
         raise ValueError("CUDA is unavailable in this PyTorch environment")
-    config_id, config, examples = load_examples(database, config_id, feature_schema=feature_schema)
+    if prepared is None:
+        prepared = load_examples(database, config_id, feature_schema=feature_schema)
+    config_id, config, examples = prepared
     test_examples = split_examples(examples, seed)["test"]
     test_families = {example.family for example in test_examples}
     development = [example for example in examples if example.family not in test_families]

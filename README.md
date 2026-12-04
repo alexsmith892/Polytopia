@@ -47,6 +47,9 @@ Python. Re-run bootstrap after a fresh clone or a dependency change.
 
 ## Verify and run
 
+For matched Plato and Hero data generation on UVA CS Slurm and a cross-policy
+comparison of the fairness CNNs, see [Hero and Plato fairness comparison](docs/paired-fairness.md).
+
 ```bash
 uv run --locked polytopia-fairness doctor
 uv run --locked pytest -q

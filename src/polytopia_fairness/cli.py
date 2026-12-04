@@ -1,4 +1,4 @@
-"""Local commands for simulation, replay, and fairness model training."""
+"""Commands for simulation, replay, fairness model training, and paired comparison."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import sqlite3
 import statistics
 import time
 from collections import Counter
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -211,6 +212,25 @@ def main():
     training.add_argument(
         "--augment", action="store_true", help="Train on all eight rotations and reflections"
     )
+    paired = commands.add_parser("paired-plan", help="Inspect the Hero matches in a SQLite export")
+    paired.add_argument("--db", type=Path, required=True)
+    collect = commands.add_parser("paired-collect", help="Play and save matched Plato self-play")
+    collect.add_argument("--db", type=Path, required=True)
+    collect.add_argument("--run", type=Path, required=True)
+    collect.add_argument("--batch-size", type=int, default=32)
+    collect.add_argument("--platform", choices=("cpu", "cuda"), default="cpu")
+    collect.add_argument("--shards", type=int, default=1)
+    collect.add_argument("--shard", type=int, default=0)
+    collect.add_argument("--limit", type=int, help="Maximum new games for this invocation")
+    collect.add_argument("--timeout", type=float, default=900, help="Seconds per cohort")
+    compare = commands.add_parser("paired-compare", help="Fit and cross-evaluate both predictors")
+    compare.add_argument("--db", type=Path, required=True)
+    compare.add_argument("--run", type=Path, required=True)
+    compare.add_argument("--out", type=Path, required=True)
+    compare.add_argument("--epochs", type=int, default=12)
+    compare.add_argument("--folds", type=int, default=5)
+    compare.add_argument("--seed", type=int, default=20261129)
+    compare.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     for name, maps, replicates in (("smoke", 1, 2), ("pilot", 20, 4)):
         command = commands.add_parser(name)
         command.add_argument("--out", type=Path, required=True)
@@ -221,6 +241,39 @@ def main():
         command.add_argument("--round-cap", type=int, help="Override cap for short diagnostics")
     args = parser.parse_args()
     try:
+        if args.command.startswith("paired-"):
+            from .paired import collect, load_plan, open_dataset
+
+            with closing(open_dataset(args.db)) as database:
+                database.execute("BEGIN")
+                if args.command == "paired-plan":
+                    report, _, _, _ = load_plan(database)
+                elif args.command == "paired-collect":
+                    report = collect(
+                        database,
+                        args.run,
+                        batch_size=args.batch_size,
+                        platform=args.platform,
+                        shards=args.shards,
+                        shard=args.shard,
+                        limit=args.limit,
+                        timeout=args.timeout,
+                    )
+                else:
+                    from .ml.compare import compare
+
+                    report = compare(
+                        database,
+                        args.db,
+                        args.run,
+                        args.out,
+                        epochs=args.epochs,
+                        folds=args.folds,
+                        seed=args.seed,
+                        device=args.device,
+                    )
+            print(json.dumps(report, indent=2))
+            return
         if args.command == "train":
             try:
                 from .ml.data import (
@@ -320,7 +373,7 @@ def main():
             args.start_map_seed,
             smoke=args.command == "smoke",
         )
-    except (ValueError, FileExistsError) as error:
+    except (ValueError, FileExistsError, sqlite3.Error) as error:
         parser.error(str(error))
 
 
