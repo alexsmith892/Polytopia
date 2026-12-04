@@ -231,6 +231,26 @@ def main():
     compare.add_argument("--folds", type=int, default=5)
     compare.add_argument("--seed", type=int, default=20261129)
     compare.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    fresh_plan = commands.add_parser("plato-prepare", help="Freeze fresh Plato self-play maps")
+    fresh_plan.add_argument("--run", type=Path, required=True)
+    fresh_plan.add_argument("--maps", type=int, default=1000)
+    fresh_plan.add_argument("--replicates", type=int, default=30)
+    fresh_plan.add_argument("--shards", type=int, default=128)
+    fresh_plan.add_argument("--start-map-seed", type=int, default=1000000)
+    fresh_plan.add_argument("--seed", type=int, default=20261204)
+    fresh_plan.add_argument("--round-cap", type=int)
+    fresh_collect = commands.add_parser(
+        "plato-collect", help="Collect a shard of fresh Plato games"
+    )
+    fresh_collect.add_argument("--run", type=Path, required=True)
+    fresh_collect.add_argument("--shard", type=int, default=0)
+    fresh_collect.add_argument("--platform", choices=("cpu", "cuda"), default="cpu")
+    fresh_collect.add_argument("--batch-size", type=int, default=32)
+    fresh_collect.add_argument("--max-maps", type=int)
+    fresh_status = commands.add_parser("plato-status", help="Check progress or verify fresh games")
+    fresh_status.add_argument("--run", type=Path, required=True)
+    fresh_status.add_argument("--verify", action="store_true")
+    fresh_status.add_argument("--index", type=Path, help="Write JSONL outcomes for a completed run")
     for name, maps, replicates in (("smoke", 1, 2), ("pilot", 20, 4)):
         command = commands.add_parser(name)
         command.add_argument("--out", type=Path, required=True)
@@ -241,6 +261,26 @@ def main():
         command.add_argument("--round-cap", type=int, help="Override cap for short diagnostics")
     args = parser.parse_args()
     try:
+        if args.command.startswith("plato-"):
+            from . import fresh
+
+            if args.command == "plato-prepare":
+                config = load_config(args.config)
+                if args.round_cap is not None:
+                    config = replace(config, round_cap=args.round_cap)
+                report = fresh.prepare(
+                    config, args.run, args.maps, args.replicates, args.seed, args.start_map_seed,
+                    args.shards,
+                )
+            elif args.command == "plato-collect":
+                report = fresh.collect(
+                    args.run, args.shard, platform=args.platform, batch_size=args.batch_size,
+                    max_maps=args.max_maps,
+                )
+            else:
+                report = fresh.status(args.run, verify=args.verify, index=args.index)
+            print(json.dumps(report, indent=2))
+            return
         if args.command.startswith("paired-"):
             from .paired import collect, load_plan, open_dataset
 

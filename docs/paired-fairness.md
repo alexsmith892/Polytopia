@@ -1,5 +1,37 @@
 # Hero and Plato fairness comparison
 
+## Fresh Plato-only generation
+
+Use this path to generate new Plato-versus-Plato games without a source database
+or a training stage. Prepare the pinned environment using the CS Slurm checkout
+instructions below. From that checkout, freeze the fresh Lakes maps once:
+
+```bash
+.venv/bin/python -m polytopia_fairness.cli plato-prepare \
+  --run runs/plato-fresh --maps 1000 --replicates 30 --shards 128
+sbatch --array=0 --constraint=rtx_4000_ada scripts/plato-slurm.sh \
+  runs/plato-fresh --max-maps 1
+```
+
+After the canary completes and its games pass verification, submit the full
+array. The first task reuses the completed canary map.
+
+```bash
+sbatch --array=0-127%8 --constraint=rtx_4000_ada scripts/plato-slurm.sh runs/plato-fresh
+.venv/bin/python -m polytopia_fairness.cli plato-status --run runs/plato-fresh
+```
+
+Resubmit incomplete shard indices from the status output to finish interrupted
+work. Once all games exist, verify snapshots and game records and write a
+compact outcome index alongside the full traces.
+
+```bash
+.venv/bin/python -m polytopia_fairness.cli plato-status --run runs/plato-fresh \
+  --verify --index runs/plato-fresh/games.jsonl
+```
+
+## Matched Hero and Plato generation
+
 The attached Hero export contains 1,556 games on 389 Lakes maps. The comparison
 runs the original Plato checkpoint on both seats for each recorded Hero game.
 It uses the same saved engine state, policy seeds, rules and 100-round cap.
