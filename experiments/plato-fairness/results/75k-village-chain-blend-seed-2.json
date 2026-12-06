@@ -1,0 +1,274 @@
+{
+  "cnn_weight": 0.8079014785816332,
+  "scores": {
+    "development": {
+      "models": {
+        "grid-plus-rich": {
+          "maps": 3400,
+          "games": 63780,
+          "log_loss": 0.7110406390586564,
+          "multiclass_brier": 0.4138437508712703,
+          "expected_accuracy": 0.6985196078431374,
+          "fairness_rmse": 0.5332600090188624,
+          "mean_predicted": {
+            "seat_1_win": 0.47492458478123245,
+            "seat_2_win": 0.3996545657192392,
+            "draw": 0.12542087741333252
+          },
+          "mean_observed": {
+            "seat_1_win": 0.482245098039215,
+            "seat_2_win": 0.4004411764705879,
+            "draw": 0.11731372549019464
+          },
+          "game_weighted_accuracy": 0.6939165882721856,
+          "draw_log_loss_component": 0.310498245592137,
+          "decisive_log_loss_component": 0.400542421676901,
+          "seat1_score_rmse": 0.2666300048763766,
+          "seat1_score_noise_adjusted_rmse": 0.2585902727944,
+          "predicted_close_maps": 328,
+          "predicted_close_score_rmse": 0.3344675206517195,
+          "predicted_strong_favorite_maps": 1723,
+          "strong_favorite_observed_mean_score": 0.8650899593731862
+        },
+        "grid-plus-rich-with-chains": {
+          "maps": 3400,
+          "games": 63780,
+          "log_loss": 0.7103912745332605,
+          "multiclass_brier": 0.41344258033720305,
+          "expected_accuracy": 0.7005098039215687,
+          "fairness_rmse": 0.5326366670944161,
+          "mean_predicted": {
+            "seat_1_win": 0.4749315856366031,
+            "seat_2_win": 0.3996432094223861,
+            "draw": 0.1254252328548125
+          },
+          "mean_observed": {
+            "seat_1_win": 0.482245098039215,
+            "seat_2_win": 0.4004411764705879,
+            "draw": 0.11731372549019464
+          },
+          "game_weighted_accuracy": 0.6957353402320476,
+          "draw_log_loss_component": 0.3104015186122001,
+          "decisive_log_loss_component": 0.39998978412895253,
+          "seat1_score_rmse": 0.2663183339238379,
+          "seat1_score_noise_adjusted_rmse": 0.2582688999230732,
+          "predicted_close_maps": 317,
+          "predicted_close_score_rmse": 0.3381197538847758,
+          "predicted_strong_favorite_maps": 1720,
+          "strong_favorite_observed_mean_score": 0.8671414728682171
+        }
+      },
+      "paired": {
+        "grid-plus-rich-with-chains vs grid-plus-rich": {
+          "delta": -0.0006493645253960533,
+          "paired_map_bootstrap_95": [
+            -0.0011912085357154755,
+            -9.298315038487838e-05
+          ]
+        }
+      }
+    },
+    "historical_holdout": {
+      "models": {
+        "grid-plus-rich": {
+          "maps": 600,
+          "games": 11220,
+          "log_loss": 0.7199521570121152,
+          "multiclass_brier": 0.4177711573624153,
+          "expected_accuracy": 0.702388888888889,
+          "fairness_rmse": 0.5319507720719706,
+          "mean_predicted": {
+            "seat_1_win": 0.46646835417731314,
+            "seat_2_win": 0.4013531303518312,
+            "draw": 0.13217854264999318
+          },
+          "mean_observed": {
+            "seat_1_win": 0.5035555555555555,
+            "seat_2_win": 0.3744999999999999,
+            "draw": 0.12194444444444465
+          },
+          "game_weighted_accuracy": 0.6987522281639929,
+          "draw_log_loss_component": 0.3225144900969495,
+          "decisive_log_loss_component": 0.39743769478142515,
+          "seat1_score_rmse": 0.2659753839961393,
+          "seat1_score_noise_adjusted_rmse": 0.25819146102097756,
+          "predicted_close_maps": 59,
+          "predicted_close_score_rmse": 0.33432054927105753,
+          "predicted_strong_favorite_maps": 312,
+          "strong_favorite_observed_mean_score": 0.8603632478632479
+        },
+        "grid-plus-rich-with-chains": {
+          "maps": 600,
+          "games": 11220,
+          "log_loss": 0.7198165995742971,
+          "multiclass_brier": 0.4179667578986773,
+          "expected_accuracy": 0.698388888888889,
+          "fairness_rmse": 0.5322769964179447,
+          "mean_predicted": {
+            "seat_1_win": 0.4665423885063623,
+            "seat_2_win": 0.4014123273367846,
+            "draw": 0.13204531133599043
+          },
+          "mean_observed": {
+            "seat_1_win": 0.5035555555555555,
+            "seat_2_win": 0.3744999999999999,
+            "draw": 0.12194444444444465
+          },
+          "game_weighted_accuracy": 0.6942067736185383,
+          "draw_log_loss_component": 0.3225614389021592,
+          "decisive_log_loss_component": 0.39725518853332553,
+          "seat1_score_rmse": 0.26613849619378277,
+          "seat1_score_noise_adjusted_rmse": 0.2583594875527922,
+          "predicted_close_maps": 57,
+          "predicted_close_score_rmse": 0.34154571997138644,
+          "predicted_strong_favorite_maps": 311,
+          "strong_favorite_observed_mean_score": 0.8606109324758844
+        }
+      },
+      "paired": {
+        "grid-plus-rich-with-chains vs grid-plus-rich": {
+          "delta": -0.00013555743781809988,
+          "paired_map_bootstrap_95": [
+            -0.001841831121324698,
+            0.0015657651437744682
+          ]
+        }
+      }
+    },
+    "previous_holdout": {
+      "models": {
+        "grid-plus-rich": {
+          "maps": 200,
+          "games": 2400,
+          "log_loss": 0.7368248966833668,
+          "multiclass_brier": 0.4225801811766299,
+          "expected_accuracy": 0.7091666666666666,
+          "fairness_rmse": 0.5540969521876181,
+          "mean_predicted": {
+            "seat_1_win": 0.4485564001431037,
+            "seat_2_win": 0.42361292199688527,
+            "draw": 0.12783070685716807
+          },
+          "mean_observed": {
+            "seat_1_win": 0.4837500000000001,
+            "seat_2_win": 0.4100000000000002,
+            "draw": 0.10624999999999997
+          },
+          "game_weighted_accuracy": 0.7091666666666666,
+          "draw_log_loss_component": 0.31543151334168273,
+          "decisive_log_loss_component": 0.4213934122427797,
+          "seat1_score_rmse": 0.2770484748026634,
+          "seat1_score_noise_adjusted_rmse": 0.26569725322306215,
+          "predicted_close_maps": 14,
+          "predicted_close_score_rmse": 0.3246110671901527,
+          "predicted_strong_favorite_maps": 113,
+          "strong_favorite_observed_mean_score": 0.8455014749262537
+        },
+        "grid-plus-rich-with-chains": {
+          "maps": 200,
+          "games": 2400,
+          "log_loss": 0.7359867186492508,
+          "multiclass_brier": 0.4225002379852211,
+          "expected_accuracy": 0.7133333333333333,
+          "fairness_rmse": 0.5539458188320582,
+          "mean_predicted": {
+            "seat_1_win": 0.44848331439261535,
+            "seat_2_win": 0.4240271726457933,
+            "draw": 0.12748954195874806
+          },
+          "mean_observed": {
+            "seat_1_win": 0.4837500000000001,
+            "seat_2_win": 0.4100000000000002,
+            "draw": 0.10624999999999997
+          },
+          "game_weighted_accuracy": 0.7133333333333334,
+          "draw_log_loss_component": 0.3154349041020839,
+          "decisive_log_loss_component": 0.4205518434344071,
+          "seat1_score_rmse": 0.2769729081411592,
+          "seat1_score_noise_adjusted_rmse": 0.265618457235127,
+          "predicted_close_maps": 16,
+          "predicted_close_score_rmse": 0.30968623868239337,
+          "predicted_strong_favorite_maps": 115,
+          "strong_favorite_observed_mean_score": 0.8438405797101448
+        }
+      },
+      "paired": {
+        "grid-plus-rich-with-chains vs grid-plus-rich": {
+          "delta": -0.0008381780341159817,
+          "paired_map_bootstrap_95": [
+            -0.003448605698031411,
+            0.0019094895878446522
+          ]
+        }
+      }
+    },
+    "fresh_holdout": {
+      "models": {
+        "grid-plus-rich": {
+          "maps": 250,
+          "games": 3000,
+          "log_loss": 0.745854566493929,
+          "multiclass_brier": 0.4381373311879055,
+          "expected_accuracy": 0.679,
+          "fairness_rmse": 0.5297496130795598,
+          "mean_predicted": {
+            "seat_1_win": 0.49457670222102335,
+            "seat_2_win": 0.3722181072080517,
+            "draw": 0.13320521026154986
+          },
+          "mean_observed": {
+            "seat_1_win": 0.4886666666666665,
+            "seat_2_win": 0.37966666666666665,
+            "draw": 0.13166666666666663
+          },
+          "game_weighted_accuracy": 0.679,
+          "draw_log_loss_component": 0.33886235178739005,
+          "decisive_log_loss_component": 0.40699223413568564,
+          "seat1_score_rmse": 0.26487480758958415,
+          "seat1_score_noise_adjusted_rmse": 0.2518471198493787,
+          "predicted_close_maps": 17,
+          "predicted_close_score_rmse": 0.2642225875013576,
+          "predicted_strong_favorite_maps": 138,
+          "strong_favorite_observed_mean_score": 0.8502415458937199
+        },
+        "grid-plus-rich-with-chains": {
+          "maps": 250,
+          "games": 3000,
+          "log_loss": 0.7444296271332115,
+          "multiclass_brier": 0.4373113769437374,
+          "expected_accuracy": 0.6786666666666668,
+          "fairness_rmse": 0.5284751741004067,
+          "mean_predicted": {
+            "seat_1_win": 0.4948815107853375,
+            "seat_2_win": 0.3716371677507393,
+            "draw": 0.13348134115454802
+          },
+          "mean_observed": {
+            "seat_1_win": 0.4886666666666665,
+            "seat_2_win": 0.37966666666666665,
+            "draw": 0.13166666666666663
+          },
+          "game_weighted_accuracy": 0.6786666666666666,
+          "draw_log_loss_component": 0.33831750626019547,
+          "decisive_log_loss_component": 0.40611214032191745,
+          "seat1_score_rmse": 0.26423758807760067,
+          "seat1_score_noise_adjusted_rmse": 0.251176852105993,
+          "predicted_close_maps": 19,
+          "predicted_close_score_rmse": 0.2620962704778302,
+          "predicted_strong_favorite_maps": 137,
+          "strong_favorite_observed_mean_score": 0.8503649635036497
+        }
+      },
+      "paired": {
+        "grid-plus-rich-with-chains vs grid-plus-rich": {
+          "delta": -0.0014249393607175405,
+          "paired_map_bootstrap_95": [
+            -0.0034697820207664257,
+            0.000537165091493255
+          ]
+        }
+      }
+    }
+  },
+  "note": "Exploratory follow-up using the same holdouts as the feature-addition study."
+}
