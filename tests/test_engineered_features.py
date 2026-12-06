@@ -7,6 +7,7 @@ pytest.importorskip("torch")
 
 from polytopia_fairness.ml.data import (  # noqa: E402
     FEATURE_NAMES,
+    MULTINOMIAL_FEATURE_SCHEMA,
     OPENING_FEATURE_SCHEMA,
     encode_observable,
     seat_swap_channels,
@@ -23,6 +24,7 @@ from polytopia_fairness.ml.features import (  # noqa: E402
     engineer_features,
     movement_graph,
 )
+from polytopia_fairness.model import extract_features  # noqa: E402
 
 
 def sample(size=5):
@@ -129,6 +131,51 @@ def test_no_targets_and_unreachable_masks():
     assert f.spatial[i, 0, 0] == 1
     i = SPATIAL_NAMES.index('capital_1_turns')
     assert f.spatial[i, 4, 4] == -1
+
+
+def test_v5_multinomial_features_match_baseline_and_swap_with_seats():
+    state = sample()
+    state['tiles.terrain'][0, 10:15] = 1
+    state['tiles.resource'][0, [1, 3, 20]] = [1, 5, 6]
+    state['tiles.explored'] = np.zeros((1, 2, 25), dtype=bool)
+    v4_board, v4_players, _ = encode_observable(state, 5, feature_schema=OPENING_FEATURE_SCHEMA)
+    board, players, mover = encode_observable(state, 5, feature_schema=MULTINOMIAL_FEATURE_SCHEMA)
+    np.testing.assert_array_equal(board, v4_board)
+    np.testing.assert_array_equal(players[:, :37], v4_players)
+    assert players.shape == (2, 68)
+    assert np.isfinite(players).all()
+
+    layout = {
+        name: state[f'tiles.{name}'][0] for name in ('terrain', 'structure', 'resource')
+    }
+    baseline, names = extract_features({**layout, 'capitals': [0, 24]})
+    raw = engineer_features(state, include_multinomial=True).scalars_raw[:, -31:]
+    np.testing.assert_allclose(raw[0, :-2] - raw[1, :-2], baseline[:-3:2], atol=1e-4)
+    np.testing.assert_allclose(raw[:, :-2].sum(axis=0), baseline[1:-3:2], atol=1e-4)
+    assert raw[:, -2] == pytest.approx([baseline[-2]] * 2)
+    assert raw[0, -1] - raw[1, -1] == pytest.approx(baseline[-1])
+    assert raw[:, names.index('path_territory_tiles_total') // 2].sum() == 25
+    np.testing.assert_allclose(players[:, 37:-2], np.log1p(raw[:, :-2]))
+    np.testing.assert_array_equal(players[:, -2], raw[:, -2])
+    np.testing.assert_allclose(players[:, -1], np.log1p(raw[:, -1]))
+
+    swapped = state.copy()
+    for field in ('tiles.capital', 'tiles.owner', 'cities.owner', 'units.owner'):
+        values = state[field]
+        swapped[field] = np.where(values, 3 - values, 0)
+    for field in ('players.stars', 'players.tech', 'tiles.explored'):
+        swapped[field] = state[field][:, ::-1]
+    swapped['current_player'] = np.array([2])
+    swapped_board, swapped_players, swapped_mover = encode_observable(
+        swapped, 5, feature_schema=MULTINOMIAL_FEATURE_SCHEMA,
+    )
+    channels, _ = FEATURE_NAMES[MULTINOMIAL_FEATURE_SCHEMA]
+    order, signed = seat_swap_channels(channels)
+    expected_board = board[list(order)]
+    expected_board[list(signed)] *= -1
+    np.testing.assert_array_equal(swapped_board, expected_board)
+    np.testing.assert_array_equal(swapped_players, players[::-1])
+    assert swapped_mover == -mover
 
 
 def test_speed_override_and_no_leakage():

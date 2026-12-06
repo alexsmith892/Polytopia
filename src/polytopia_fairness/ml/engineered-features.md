@@ -142,6 +142,27 @@ upgrade uses `-1`. All new values use the same board-side-minus-one scaling as
 the other turn and distance features. The feature cache stores the full v4
 encoding under `data/feature-cache/bardur-observable-v4/`.
 
+## Multinomial features in v5
+
+`bardur-observable-v5` keeps v4's 49 board planes and extends each seat vector
+from 37 to 68 features. It uses the multinomial baseline's layout metrics on
+the terrain, structures, resources, and capitals in the observable snapshot.
+
+- Weighted territory score, tile, village, ruin and resource-population shares,
+  and mean weighted path cost to village tiles. The baseline's path costs
+  include water penalties and split tied tiles evenly.
+- Distance-decayed village value and ruin access, nearest geometric village and
+  ruin distances, and village and ruin counts within fixed radii.
+- Starting resource population potential, nearby resource and terrain counts,
+  counts for individual resource types, and connected starting land.
+- Opponent proximity and each seat's village access multiplied by that
+  proximity. Subtracting the two raw products recovers the multinomial
+  interaction. Capital separation is already in the v4 inputs.
+
+The counts, path costs, and other nonnegative metrics use `log1p` scaling.
+Opponent proximity is already bounded and enters directly. `scalars_raw`
+retains the original values. V5 uses its own cache directory.
+
 ## Missing values and normalization
 
 * Distances and upgrade cost that do not exist are `-1`, not infinity or zero.

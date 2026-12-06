@@ -200,6 +200,9 @@ def main():
     feature_options.add_argument(
         "--opening-features", action="store_true", help="Use v4 village, ruin and access features"
     )
+    feature_options.add_argument(
+        "--multinomial-features", action="store_true", help="Use v5 opening and multinomial features"
+    )
     training.add_argument(
         "--capital-pooling", action="store_true", help="Pool globally and at capitals"
     )
@@ -243,6 +246,7 @@ def main():
                     DEFAULT_DB,
                     EXPANSION_FEATURE_SCHEMA,
                     FEATURE_SCHEMA,
+                    MULTINOMIAL_FEATURE_SCHEMA,
                     OPENING_FEATURE_SCHEMA,
                 )
                 from .ml.train import train
@@ -262,6 +266,8 @@ def main():
                 feature_schema = EXPANSION_FEATURE_SCHEMA
             elif args.opening_features:
                 feature_schema = OPENING_FEATURE_SCHEMA
+            elif args.multinomial_features:
+                feature_schema = MULTINOMIAL_FEATURE_SCHEMA
             try:
                 report = train(
                     database,

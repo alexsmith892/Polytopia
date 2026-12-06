@@ -20,6 +20,7 @@ from polytopia_fairness.ml import PolytopiaFairnessCNN  # noqa: E402
 from polytopia_fairness.ml.data import (  # noqa: E402
     BOARD_CHANNELS,
     EXPANSION_FEATURE_SCHEMA,
+    MULTINOMIAL_FEATURE_SCHEMA,
     FEATURE_SCHEMA,
     OPENING_FEATURE_SCHEMA,
     RAW_BOARD_CHANNELS,
@@ -84,6 +85,7 @@ def test_layout_folds_cover_each_development_family_once():
     (True, FEATURE_SCHEMA, 44, 24),
     (True, EXPANSION_FEATURE_SCHEMA, 47, 28),
     (True, OPENING_FEATURE_SCHEMA, 49, 37),
+    (True, MULTINOMIAL_FEATURE_SCHEMA, 49, 68),
 ])
 def test_training_checkpoint_and_family_split(
     tmp_path, augment, feature_schema, channel_count, player_dim, monkeypatch
@@ -94,7 +96,7 @@ def test_training_checkpoint_and_family_split(
     config = load_config().as_dict()
     config_id = json_digest(config)
     expansion = feature_schema == EXPANSION_FEATURE_SCHEMA
-    opening = feature_schema == OPENING_FEATURE_SCHEMA
+    opening = feature_schema in (OPENING_FEATURE_SCHEMA, MULTINOMIAL_FEATURE_SCHEMA)
     capitals = np.zeros((1, 196), dtype=np.int32)
     capitals[0, [12, 163]] = [1, 2]
     occupied = (capitals > 0).astype(np.int32)

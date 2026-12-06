@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from ..model import SEAT_FEATURE_NAMES, opening_layout_metrics
 from .model import PLAYER_FEATURES
 
 # Pinned engine ABI, not arbitrary categorical indexes.
@@ -74,6 +75,11 @@ OPENING_SCALAR_NAMES = (
     "first_capital_upgrade_wait_turns",
     "opposing_capital_turns",
     "opposing_capital_bottleneck_tiles",
+)
+MULTINOMIAL_SCALAR_NAMES = (
+    *(f"multinomial_{name}" for name in SEAT_FEATURE_NAMES),
+    "multinomial_opponent_proximity",
+    "multinomial_village_access_x_opponent_proximity",
 )
 # Resource ID -> starting technology, star cost, and direct population gained.
 RESOURCE_ACTIONS = {
@@ -305,6 +311,7 @@ def engineer_features(
     movement_points: Sequence[int] | None = None,
     include_expansion: bool = False,
     include_opening: bool = False,
+    include_multinomial: bool = False,
 ) -> EngineeredFeatures:
     """Extract features from one standard turn-zero observable.npz.
 
@@ -312,14 +319,16 @@ def engineer_features(
     for an ablation (e.g. (1, 1)). It does not override Climbing.
     include_expansion appends village resource and arrival-margin features.
     include_opening adds expansion, village/ruin routes, upgrade timing and capital access.
+    include_multinomial adds opening features and the multinomial layout metrics per seat.
     All seats are physical seats 1/2, not current-turn order. No RNG or labels read.
     """
     if isinstance(observable, (str, Path)):
         with np.load(observable, allow_pickle=False) as state:
             return engineer_features(
                 state, movement_points=movement_points, include_expansion=include_expansion,
-                include_opening=include_opening,
+                include_opening=include_opening, include_multinomial=include_multinomial,
             )
+    include_opening = include_opening or include_multinomial
     include_expansion = include_expansion or include_opening
     state = observable
     if int(_single(state, "turn", ())) != 0:
@@ -504,6 +513,27 @@ def engineer_features(
         factors.extend([scale] * len(OPENING_SCALAR_NAMES))
     factors = np.asarray(factors, dtype=np.float32)
     scalars = np.where(scalars_raw == MISSING, MISSING, scalars_raw / factors)
+    if include_multinomial:
+        metrics, separation = opening_layout_metrics(
+            {"terrain": terrain, "structure": structure, "resource": resource, "capitals": caps}
+        )
+        proximity = 1.0 / (1.0 + separation)
+        multinomial = np.asarray(
+            [
+                [
+                    *(seat[name] for name in SEAT_FEATURE_NAMES),
+                    proximity,
+                    seat["village_access_value"] * proximity,
+                ]
+                for seat in metrics
+            ],
+            dtype=np.float32,
+        )
+        # Compress the positive weighted costs and counts while preserving zero.
+        normalized = np.log1p(multinomial)
+        normalized[:, -2] = multinomial[:, -2]  # Proximity is already bounded by one.
+        scalars_raw = np.concatenate((scalars_raw, multinomial), axis=1)
+        scalars = np.concatenate((scalars, normalized), axis=1)
     players = np.concatenate((np.asarray(base, np.float32), scalars), axis=1)
     return EngineeredFeatures(
         spatial=spatial.reshape(-1, size, size),

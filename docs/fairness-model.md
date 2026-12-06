@@ -167,6 +167,19 @@ probabilities. `--village-pooling` summarizes CNN tile embeddings and counts for
 neutral villages closer to each seat and for contested villages, alongside the
 global board embedding. It works with the v3 or v4 schema.
 
+`--multinomial-features` selects `bardur-observable-v5`, which adds 31 scalars
+per seat from the logistic baseline to v4. The shared player encoder receives
+68 features per seat, and the board input remains 49 planes. The additions
+include weighted territory and shares, distance-decayed village and ruin access,
+local resource and terrain counts, and opponent proximity interactions.
+[V5 feature definitions](../src/polytopia_fairness/ml/engineered-features.md#multinomial-features-in-v5)
+
+```bash
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --multinomial-features --seat-symmetry --village-pooling --factorized-outcomes \
+  --out results/cnn-hybrid-v5
+```
+
 `--game-length-auxiliary` uses verified game records to learn a second binary
 target, reaching at least half the configured round cap. Its log loss enters
 training with weight `0.25` and appears separately in the loss CSV. Inference

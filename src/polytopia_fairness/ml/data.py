@@ -21,6 +21,7 @@ from ..storage import json_digest
 from .features import (
     EXPANSION_SCALAR_NAMES,
     EXPANSION_SPATIAL_NAMES,
+    MULTINOMIAL_SCALAR_NAMES,
     OPENING_SCALAR_NAMES,
     OPENING_SPATIAL_NAMES,
     PLAYER_NAMES,
@@ -38,6 +39,7 @@ RAW_FEATURE_SCHEMA = "bardur-observable-v1"
 FEATURE_SCHEMA = "bardur-observable-v2"
 EXPANSION_FEATURE_SCHEMA = "bardur-observable-v3"
 OPENING_FEATURE_SCHEMA = "bardur-observable-v4"
+MULTINOMIAL_FEATURE_SCHEMA = "bardur-observable-v5"
 UPSTREAM_COMMIT = "03b8dd2680e2fbff716e1a14d9857e951b87f0ea"
 TILE_CATEGORIES = {
     "tiles.terrain": (1, 2, 3, 4, 5, 6),
@@ -54,15 +56,17 @@ RAW_BOARD_CHANNELS = (
     "tiles.explored.seat_2",
 )
 BOARD_CHANNELS = RAW_BOARD_CHANNELS + SPATIAL_NAMES
+OPENING_CHANNELS = BOARD_CHANNELS + EXPANSION_SPATIAL_NAMES + OPENING_SPATIAL_NAMES
+OPENING_PLAYER_NAMES = PLAYER_NAMES + EXPANSION_SCALAR_NAMES + OPENING_SCALAR_NAMES
 FEATURE_NAMES = {
     RAW_FEATURE_SCHEMA: (RAW_BOARD_CHANNELS, PLAYER_FEATURES),
     FEATURE_SCHEMA: (BOARD_CHANNELS, PLAYER_NAMES),
     EXPANSION_FEATURE_SCHEMA: (
         BOARD_CHANNELS + EXPANSION_SPATIAL_NAMES, PLAYER_NAMES + EXPANSION_SCALAR_NAMES,
     ),
-    OPENING_FEATURE_SCHEMA: (
-        BOARD_CHANNELS + EXPANSION_SPATIAL_NAMES + OPENING_SPATIAL_NAMES,
-        PLAYER_NAMES + EXPANSION_SCALAR_NAMES + OPENING_SCALAR_NAMES,
+    OPENING_FEATURE_SCHEMA: (OPENING_CHANNELS, OPENING_PLAYER_NAMES),
+    MULTINOMIAL_FEATURE_SCHEMA: (
+        OPENING_CHANNELS, OPENING_PLAYER_NAMES + MULTINOMIAL_SCALAR_NAMES,
     ),
 }
 
@@ -142,6 +146,7 @@ def encode_observable(
         engineered = engineer_features(
             snapshot, include_expansion=feature_schema == EXPANSION_FEATURE_SCHEMA,
             include_opening=feature_schema == OPENING_FEATURE_SCHEMA,
+            include_multinomial=feature_schema == MULTINOMIAL_FEATURE_SCHEMA,
         )
         board = np.concatenate((board, engineered.spatial), axis=0)
         return board, engineered.player_features, float(engineered.first_mover[0])

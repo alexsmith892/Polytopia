@@ -22,6 +22,29 @@ POPULATION_MULTIPLIER = 5.0
 # already known. The other costs are the opening costs along the shortest tech path.
 RESOURCE_TECH_COST = {1: 0.0, 2: 5.0, 3: 5.0, 5: 11.0, 6: 5.0, 8: 18.0, 9: 5.0}
 RESOURCE_POPULATION = {1: 1.0, 2: 2.0, 3: 1.0, 5: 2.0, 6: 1.0, 8: 0.0, 9: 1.0}
+PROXIMITY_RESOURCES = ((1, "animal"), (3, "fish"), (5, "metal"), (6, "fruit"), (8, "starfish"))
+SEAT_FEATURE_NAMES = (
+    "starting_resource_population",
+    "resources_within_2",
+    "nearest_village_distance",
+    "villages_within_2",
+    "villages_within_4",
+    "village_access_value",
+    "nearest_ruin_distance",
+    "ruins_within_4",
+    "ruin_access",
+    "reachable_start_land",
+    "water_within_2",
+    "mountains_within_2",
+    "forests_within_2",
+    *(f"{label}_within_{radius}" for _, label in PROXIMITY_RESOURCES for radius in (2, 4)),
+    "path_territory_score",
+    "path_territory_tiles",
+    "path_territory_villages",
+    "path_territory_ruins",
+    "path_territory_resource_population",
+    "mean_village_path_cost",
+)
 L2_GRID = (0.001, 0.01, 0.1, 1.0, 10.0)
 
 
@@ -172,8 +195,8 @@ def _territory_metrics(terrain, structure, resource, capitals, size):
     return result
 
 
-def extract_features(layout):
-    """Return seat-equivariant opening-layout features and their stable names."""
+def opening_layout_metrics(layout):
+    """Return opening metrics for the ordered seats and their capital separation."""
     arrays, size = _validated_layout(layout)
     terrain, structure, resource, capitals = (
         arrays["terrain"],
@@ -220,13 +243,7 @@ def extract_features(layout):
             "mountains_within_2": float(np.count_nonzero(terrain[ring_2] == 4)),
             "forests_within_2": float(np.count_nonzero(terrain[ring_2] == 5)),
         }
-        for kind, label in (
-            (1, "animal"),
-            (3, "fish"),
-            (5, "metal"),
-            (6, "fruit"),
-            (8, "starfish"),
-        ):
+        for kind, label in PROXIMITY_RESOURCES:
             metrics[f"{label}_within_2"] = float(np.count_nonzero((resource == kind) & ring_2))
             metrics[f"{label}_within_4"] = float(
                 np.count_nonzero((resource == kind) & (distance <= 4))
@@ -234,11 +251,17 @@ def extract_features(layout):
         metrics.update(territory[len(seats)])
         seats.append(metrics)
 
+    separation = float(_chebyshev(size, int(capitals[0]))[int(capitals[1])])
+    return seats, separation
+
+
+def extract_features(layout):
+    """Return seat-equivariant opening-layout features and their stable names."""
+    seats, separation = opening_layout_metrics(layout)
     values, names = [], []
-    for name in seats[0]:
+    for name in SEAT_FEATURE_NAMES:
         values.extend((seats[0][name] - seats[1][name], seats[0][name] + seats[1][name]))
         names.extend((f"{name}_seat1_minus_seat2", f"{name}_total"))
-    separation = float(_chebyshev(size, int(capitals[0]))[int(capitals[1])])
     proximity = 1.0 / (1.0 + separation)
     village_difference = seats[0]["village_access_value"] - seats[1]["village_access_value"]
     values.extend((separation, proximity, village_difference * proximity))
