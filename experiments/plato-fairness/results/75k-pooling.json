@@ -1,0 +1,161 @@
+{
+  "baseline": "uva-run/cnn-comparison-75k-20261204/full/win-only/metrics.json",
+  "selected_by_cv_log_loss": "grid",
+  "held_out_maps": 600,
+  "held_out_games": 11220,
+  "pooling": {
+    "grid": {
+      "selected_epoch": 4,
+      "cv_log_loss": 0.7205486059188843,
+      "test": {
+        "log_loss": 0.7261318564414978,
+        "brier_score": 0.42257359623908997,
+        "base_rate_log_loss": 0.9715625047683716,
+        "accuracy": 0.6775401069518716,
+        "macro_precision": 0.6083375604981888,
+        "macro_recall": 0.5596697558978183,
+        "macro_f1": 0.5667237006711593,
+        "per_outcome": {
+          "seat_1_win": {
+            "precision": 0.7298507462686568,
+            "recall": 0.7829567692581392,
+            "f1": 0.7554716333361943,
+            "support": 5621
+          },
+          "seat_2_win": {
+            "precision": 0.6382513661202186,
+            "recall": 0.694907187053784,
+            "f1": 0.6653754130112794,
+            "support": 4202
+          },
+          "draw": {
+            "precision": 0.45691056910569106,
+            "recall": 0.20114531138153185,
+            "f1": 0.279324055666004,
+            "support": 1397
+          }
+        },
+        "confusion_matrix": [
+          [
+            4401,
+            1078,
+            142
+          ],
+          [
+            1090,
+            2920,
+            192
+          ],
+          [
+            539,
+            577,
+            281
+          ]
+        ]
+      },
+      "test_log_loss_vs_grid": 0.0
+    },
+    "capital": {
+      "selected_epoch": 3,
+      "cv_log_loss": 0.7306653380393981,
+      "test": {
+        "log_loss": 0.7352362871170044,
+        "brier_score": 0.4283731281757355,
+        "base_rate_log_loss": 0.9715625047683716,
+        "accuracy": 0.6751336898395722,
+        "macro_precision": 0.6295300923353814,
+        "macro_recall": 0.5335536895916868,
+        "macro_f1": 0.5323086116190858,
+        "per_outcome": {
+          "seat_1_win": {
+            "precision": 0.704367816091954,
+            "recall": 0.8176481053193382,
+            "f1": 0.7567923596245678,
+            "support": 5621
+          },
+          "seat_2_win": {
+            "precision": 0.6403628117913832,
+            "recall": 0.6720609233698239,
+            "f1": 0.655829075708314,
+            "support": 4202
+          },
+          "draw": {
+            "precision": 0.543859649122807,
+            "recall": 0.11095204008589836,
+            "f1": 0.18430439952437574,
+            "support": 1397
+          }
+        },
+        "confusion_matrix": [
+          [
+            4596,
+            983,
+            42
+          ],
+          [
+            1290,
+            2824,
+            88
+          ],
+          [
+            639,
+            603,
+            155
+          ]
+        ]
+      },
+      "test_log_loss_vs_grid": 0.009104430675506592
+    },
+    "travel-time": {
+      "selected_epoch": 3,
+      "cv_log_loss": 0.7252525806427002,
+      "test": {
+        "log_loss": 0.7294079065322876,
+        "brier_score": 0.42283621430397034,
+        "base_rate_log_loss": 0.9715625047683716,
+        "accuracy": 0.6737076648841355,
+        "macro_precision": 0.6600690932466634,
+        "macro_recall": 0.5272741151369041,
+        "macro_f1": 0.5198582675630271,
+        "per_outcome": {
+          "seat_1_win": {
+            "precision": 0.7065420560747664,
+            "recall": 0.8069738480697385,
+            "f1": 0.7534257951997343,
+            "support": 5621
+          },
+          "seat_2_win": {
+            "precision": 0.6292207792207792,
+            "recall": 0.6918134221799144,
+            "f1": 0.6590342326003173,
+            "support": 4202
+          },
+          "draw": {
+            "precision": 0.6444444444444445,
+            "recall": 0.08303507516105942,
+            "f1": 0.1471147748890298,
+            "support": 1397
+          }
+        },
+        "confusion_matrix": [
+          [
+            4536,
+            1055,
+            30
+          ],
+          [
+            1261,
+            2907,
+            34
+          ],
+          [
+            623,
+            658,
+            116
+          ]
+        ]
+      },
+      "test_log_loss_vs_grid": 0.003276050090789795
+    }
+  }
+}
