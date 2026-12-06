@@ -5,8 +5,11 @@ from a complete initial map under a frozen engine and playing policy. The signed
 imbalance is `P(first wins) - P(second wins)`. These are bot-conditional outcomes,
 not claims about human or optimal-play fairness.
 
-The [CNN training command](docs/fairness-model.md#train-on-existing-matches)
-fits the model from the handoff SQLite database.
+The simulation, replay, and appendable dataset pipeline has produced a handoff
+snapshot of 556 verified games on 139 maps. Use the [handoff guide](docs/handoff.md)
+to obtain the SQLite database and set up the environment. The database serves as
+input for the [logistic baseline](#logistic-fairness-baseline) and the
+[CNN training command](docs/fairness-model.md#train-on-existing-matches).
 See [initial validation results](docs/setup-validation.md) for the checks and
 real self-play smoke run completed on the development machine.
 
@@ -137,8 +140,8 @@ an unresolved game at the round cap is a draw regardless of score. Unexpected
 terminal categories, illegal moves, or safety limits are failures, never losses.
 An action limit of 100,000 and a wall-clock safety limit of 900 seconds per
 attempt also stop failed jobs without turning them into game outcomes.
-The currently implemented adapter runs games sequentially; measure throughput
-before selecting a larger simulation budget.
+The original `pilot` adapter runs games sequentially. The optional batched
+collector described below uses the same rules, saved states, and policy seeds.
 
 Native event randomness is **conditional on the saved engine state**. Only
 policy streams are resampled across replicates. Generator seeds, internal RNG,
@@ -171,6 +174,122 @@ Each run contains:
 artifacts in a shared dataset store separately; commit small reviewed summaries
 to `docs/` when useful. Never split individual games from the same layout family
 across training/validation/test sets.
+
+## Batched generation and optional NVIDIA GPU
+
+The CPU environment remains the default. To install the separately locked CUDA
+12 extra in WSL, with a compatible NVIDIA driver already installed
+(see [JAX's driver requirements](https://docs.jax.dev/en/latest/installation.html#nvidia-gpu)):
+
+```bash
+bash scripts/bootstrap-gpu.sh
+```
+
+This places the GPU environment under
+`~/.cache/polytopia-fairness/venv-gpu` on the native Linux filesystem, avoiding
+slow CUDA library reads from the Windows mount. It leaves `.venv` in place.
+Set `UV_PROJECT_ENVIRONMENT` to choose another location; `.venv-gpu/` is also
+ignored. Large NVIDIA libraries are a one-time environment cost, separate from
+the much smaller game files.
+
+```bash
+# Prepare once, then use fresh GPU workers with external stall/deadline supervision.
+JAX_PLATFORMS=cpu \
+  ~/.cache/polytopia-fairness/venv-gpu/bin/python -m polytopia_fairness.collect \
+  --out runs/collection-300 --maps 75 --replicates 4 --batch-size 32 \
+  --start-map-seed 30000 --prepare-only
+JAX_PLATFORMS=cpu \
+  ~/.cache/polytopia-fairness/venv-gpu/bin/python -m polytopia_fairness.recover \
+  runs/collection-300 --backend cuda --batch-size 32
+
+# Use the same collector on CPU if preferred.
+JAX_PLATFORMS=cpu uv run --locked python -m polytopia_fairness.collect \
+  --out runs/cpu-collection --maps 75 --replicates 4 --batch-size 8
+
+# Replay every saved action and verify all initial/final state hashes and labels.
+JAX_PLATFORMS=cpu uv run --locked python -m polytopia_fairness.verify \
+  runs/collection-300 --expected-games 300
+```
+
+Each cohort has independent per-game, per-seat policy keys. A finished lane
+freezes until its cohort completes; padded lanes in the last cohort are never
+saved as games. Failed cohorts are retained as missing attempts and retried
+once with the same states/seeds. Completed cohorts are flushed to the journal.
+An interrupted run remains explicitly incomplete. `recover` validates all saved
+maps and committed trace checksums, retains uncommitted traces as failed attempts,
+and retries only missing jobs. It never overwrites completed games. For a process
+that was externally terminated with a still-running manifest, also supply
+`--stopped-pid PID`; the command refuses while that process is alive.
+
+The supervisor validates source/checkpoint/rules once, then gives each fresh
+worker that validated provenance and checks its source/checkpoint hashes again.
+CUDA selection is explicit. Each worker has an external 300-second deadline and
+a 120-second progress deadline, including time spent blocked inside CUDA. After
+two failed fresh GPU workers, that cohort gets one serial CPU fallback with a
+longer deadline; the actual backend and attempts are recorded. A GPU-to-host
+transfer stall occurred in the original long-lived process on this laptop, so
+the supervised path is recommended for unattended collection.
+Game `seconds` in a batched run measures elapsed cohort time until that lane
+finishes, so summing those values does **not** measure total generation time.
+Use the manifest's cohort and total timings instead.
+
+The collector preserves the checkpoint's float32/HIGHEST precision defaults,
+temperature 1, and frozen rules. Floating-point rounding can differ between
+CPU and GPU; bitwise policy-trajectory equality across hardware is not promised.
+The recorded actions reproduce the exact saved final engine state independently
+of the inference device. All normal replay-viewer commands accept batched runs.
+
+For synchronized policy benchmarks at fixed recorded positions, use
+`scripts/benchmark-devices.py`. It includes host input/action transfers and
+excludes JIT compilation from steady timing. Its action rates are not full-game
+rates; use actual collection wall time to estimate games/hour.
+
+See the [GPU measurements and verified 300-game collection](docs/gpu-generation.md)
+for observed throughput, recovery behavior, storage, and results. The local
+`runs/collection-300/completed-games.jsonl` index contains only the 300 successful
+games; its original journal also retains failed attempts. All raw artifacts
+remain ignored by Git.
+
+## Combined game dataset
+
+The canonical local dataset is `data/datasets/fairness.sqlite3`: a single,
+Git-ignored SQLite file containing the 556 verified games from the first two
+collections, their shared maps, compressed traces, and audit provenance.
+
+```bash
+uv run --locked python -m polytopia_fairness.dataset stats
+uv run --locked python -m polytopia_fairness.dataset append runs/new-collection
+```
+
+See [dataset usage, append, training access, and replay](docs/dataset.md) and
+[time- and space-bounded collection](docs/data-collection.md). Import is safe
+to repeat; conflicting results are rejected and failed attempts are excluded.
+
+## Logistic fairness baseline
+
+Fit the regularized three-outcome baseline from the combined dataset, then score
+any saved `layout.npz` without launching the simulator:
+
+```bash
+uv run --locked python -m polytopia_fairness.model train \
+  --out data/models/logistic-v2.json
+uv run --locked python -m polytopia_fairness.model score \
+  runs/example/maps/MAP_ID/layout.npz --model data/models/logistic-v2.json
+uv run --locked python -m polytopia_fairness.model audit-run \
+  runs/fresh-audit --model data/models/logistic-v2.json \
+  --out data/models/logistic-v2-audit.json
+```
+
+Deterministic five-fold cross-validation keeps each `layout_family_id` wholly
+inside one fold and selects the L2 penalty by out-of-fold log loss. The artifact
+records fold assignments, standardization, coefficients, constant-prior
+comparison, log loss, Brier score, and a paired family bootstrap. Features
+include local resource population potential, exponentially distance-weighted
+village and ruin access, resource-specific proximity, nearby terrain, connected
+starting land, capital separation, weighted early-expansion paths and territory,
+and opponent-proximity interactions. Seat-specific quantities enter as
+first-minus-second differences plus totals. Use `audit-run` only on a fresh,
+replay-verified run that was not used to select or fit the model.
 
 ## Development and attribution
 

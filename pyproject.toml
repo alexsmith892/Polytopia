@@ -7,7 +7,10 @@ name = "polytopia-fairness"
 version = "0.1.0"
 description = "Reproducible starting-map fairness experiments for Polytopia"
 requires-python = ">=3.12,<3.13"
-dependencies = ["polytopia-bot", "polytopia-engine-rs"]
+dependencies = ["polytopia-bot", "polytopia-engine-rs", "scipy>=1.14,<2"]
+
+[project.optional-dependencies]
+cuda = ["jax[cuda12]==0.11.2; sys_platform == 'linux'"]
 
 [project.scripts]
 polytopia-fairness = "polytopia_fairness.cli:main"

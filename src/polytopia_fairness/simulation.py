@@ -90,7 +90,7 @@ def adjudicate(state: dict, cap: int) -> dict:
 class Simulator:
     """One checkpoint load/JIT per process, reused across independently seeded games."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, *, validated_provenance: dict | None = None):
         # Set before importing JAX. This initial environment is deliberately CPU-only.
         os.environ.setdefault("JAX_PLATFORMS", "cpu")
         import jax
@@ -103,7 +103,11 @@ class Simulator:
         from polytopia_engine_rs import GameBatch
 
         self.config = config
-        self.provenance = provenance(config)
+        # A supervised worker may reuse its parent's one-time source validation,
+        # just as the original long-lived process reuses it across all games.
+        self.provenance = (
+            provenance(config) if validated_provenance is None else validated_provenance
+        )
         self.config_id = json_digest(config.as_dict())
         self.params = load_checkpoint(
             config.checkpoint_path, checkpoint_template(config.checkpoint_path)

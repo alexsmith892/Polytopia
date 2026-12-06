@@ -1,0 +1,23 @@
+{
+  "schema": "polytopia-handoff-dataset-snapshot-v1",
+  "snapshot_date": "2026-11-29",
+  "path": "data/datasets/fairness.sqlite3",
+  "sha256": "40469262371014daf32b03bfc84c055eebfd17e71b1eff217863ce648296b9f3",
+  "bytes": 11673600,
+  "dataset_schema_version": 1,
+  "games": 556,
+  "maps": 139,
+  "layout_families": 139,
+  "audited_source_runs": 9,
+  "configurations": 1,
+  "config_id": "9ab89f5a6e93b5ff5ab26fbacb46e33136edf260dc66f6a8a09fc3a5a00425ea",
+  "outcomes": {
+    "seat_1_win": 273,
+    "seat_2_win": 243,
+    "draw": 40
+  },
+  "stored_artifacts_verified": 1139,
+  "actions_replayed_in_original_source_audits": 922994,
+  "next_fresh_map_seed_at_least": 40072,
+  "note": "Frozen handoff snapshot. Update or create a new snapshot after future appends; the database hash will change."
+}
