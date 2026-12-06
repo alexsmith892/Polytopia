@@ -21,11 +21,13 @@ from polytopia_fairness.ml.data import (  # noqa: E402
     BOARD_CHANNELS,
     EXPANSION_FEATURE_SCHEMA,
     FEATURE_SCHEMA,
+    OPENING_FEATURE_SCHEMA,
     RAW_BOARD_CHANNELS,
     RAW_FEATURE_SCHEMA,
     MapExample,
     encode_observable,
     load_examples,
+    seat_swap_channels,
     split_examples,
     validation_folds,
 )
@@ -77,15 +79,22 @@ def test_layout_folds_cover_each_development_family_once():
     assert seen == {example.family for example in development}
 
 
-@pytest.mark.parametrize(("augment", "expansion"), [(False, False), (True, False), (True, True)])
-def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monkeypatch):
+@pytest.mark.parametrize(("augment", "feature_schema", "channel_count", "player_dim"), [
+    (False, FEATURE_SCHEMA, 44, 24),
+    (True, FEATURE_SCHEMA, 44, 24),
+    (True, EXPANSION_FEATURE_SCHEMA, 47, 28),
+    (True, OPENING_FEATURE_SCHEMA, 49, 37),
+])
+def test_training_checkpoint_and_family_split(
+    tmp_path, augment, feature_schema, channel_count, player_dim, monkeypatch
+):
     path = tmp_path / "games.sqlite3"
     cache_dir = tmp_path / "feature-cache"
     monkeypatch.setattr("polytopia_fairness.ml.data.FEATURE_CACHE_DIR", cache_dir)
     config = load_config().as_dict()
     config_id = json_digest(config)
-    feature_schema = EXPANSION_FEATURE_SCHEMA if expansion else FEATURE_SCHEMA
-    channel_count, player_dim = (47, 28) if expansion else (44, 24)
+    expansion = feature_schema == EXPANSION_FEATURE_SCHEMA
+    opening = feature_schema == OPENING_FEATURE_SCHEMA
     capitals = np.zeros((1, 196), dtype=np.int32)
     capitals[0, [12, 163]] = [1, 2]
     occupied = (capitals > 0).astype(np.int32)
@@ -134,21 +143,32 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
         """)
         db.execute("INSERT INTO configs VALUES (?, ?)", (config_id, json.dumps(config)))
         db.execute("INSERT INTO artifacts VALUES (?, ?, ?)", (digest, len(raw), gzip.compress(raw)))
+        if opening:
+            db.execute("""CREATE TABLE games (
+                config_id, ordered_map_id, layout_family_id, rounds_completed
+            )""")
         for map_id, family in enumerate(("a", "b", "b", "c")):
             db.execute("INSERT INTO maps VALUES (?, ?, ?)", (config_id, map_id, digest))
             db.execute(
                 "INSERT INTO map_labels VALUES (?, ?, ?, 4, 1, 2, 1)", (config_id, map_id, family)
             )
+            if opening:
+                db.executemany("INSERT INTO games VALUES (?, ?, ?, ?)", [
+                    (config_id, map_id, family, rounds) for rounds in (12, 49, 50, 100)
+                ])
         db.commit()
 
     with patch("polytopia_fairness.ml.data.engineer_features", wraps=engineer_features) as extract:
-        _, _, examples = load_examples(path, feature_schema=feature_schema)
+        _, _, examples = load_examples(
+            path, feature_schema=feature_schema, game_length_auxiliary=opening
+        )
     assert extract.call_count == 1  # The four rows share one observable artifact.
     entry = cache_dir / feature_schema / f"{digest}.npz"
     assert entry.is_file()
     example = examples[0]
     assert example.first_mover == -1
     assert example.outcome_counts == (1, 2, 1)
+    assert example.long_games == (2 if opening else None)
     assert example.board.shape == (channel_count, 14, 14)
     assert example.players.shape == (2, player_dim)
     np.testing.assert_allclose(example.players[:, 2], [1, 1])  # Hunting in model order.
@@ -191,8 +211,9 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
         report = train(
             path, output, epochs=1, batch_size=2, augment=augment,
             feature_schema=feature_schema, capital_pooling=expansion,
-            average_orientations=expansion,
-            factorized_outcomes=expansion,
+            average_orientations=expansion or opening,
+            factorized_outcomes=expansion or opening,
+            seat_symmetry=opening, village_pooling=opening, game_length_auxiliary=opening,
         )
     assert report["training"]["views_per_map"] == (8 if augment else 1)
     assert sum(split["games"] for split in report["splits"].values()) == 16
@@ -221,8 +242,19 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
         model_config["capital_channels"] = (
             BOARD_CHANNELS.index("tiles.capital=1"), BOARD_CHANNELS.index("tiles.capital=2")
         )
+    if expansion or opening:
         model_config["average_orientations"] = True
         model_config["factorized_outcomes"] = True
+    if opening:
+        permutation, signed = seat_swap_channels(tuple(report["board_channels"]))
+        model_config.update(
+            seat_permutation=permutation, seat_signed_channels=signed, game_length_auxiliary=True,
+            village_pool_channels=tuple(report["board_channels"].index(name) for name in (
+                "tiles.structure=1", "tiles.capital=1", "tiles.capital=2", "expansion_advantage",
+                "contested_village",
+            )),
+        )
+        assert report["training"]["long_game_threshold_rounds"] == 50
     assert checkpoint["model_config"] == model_config
     assert checkpoint["feature_schema"] == report["feature_schema"] == feature_schema
     assert checkpoint["board_channels"] == report["board_channels"]
@@ -239,6 +271,15 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
         torch.from_numpy(players[None]),
         torch.tensor([[mover]]),
     )
+    if opening:
+        swapped = board[list(permutation)].copy()
+        swapped[list(signed)] *= -1
+        original_args = torch.from_numpy(board[None]), torch.from_numpy(players[None])
+        swapped_args = torch.from_numpy(swapped[None]), torch.from_numpy(players[None].copy()).flip(1)
+        ratings = torch.tensor([[1400.0, 1700.0]])
+        original = model(*original_args, ratings, torch.tensor([[mover]])).softmax(1)
+        relabeled = model(*swapped_args, ratings.flip(1), torch.tensor([[-mover]])).softmax(1)
+        torch.testing.assert_close(original[:, [1, 0, 2]], relabeled)
     torch.testing.assert_close(probabilities.sum(dim=1), torch.ones(1))
     predicted = probabilities.argmax(dim=1).item()
     matrix = np.zeros((3, 3), dtype=int)
@@ -256,6 +297,13 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
     with (output / "log-loss.csv").open(encoding="utf-8", newline="") as stream:
         losses = list(csv.DictReader(stream))
     epoch = report["history"][0]
+    assert len(losses) == 1
+    if opening:
+        for column, source in (
+            ("train_game_length_log_loss", epoch),
+            ("refit_game_length_log_loss", report["refit_history"][0]),
+        ):
+            assert float(losses[0].pop(column)) == source["train_game_length_log_loss"] > 0
     assert losses == [{
         "epoch": "1",
         "train_log_loss": str(epoch["train_log_loss"]),
@@ -270,6 +318,8 @@ def test_training_checkpoint_and_family_split(tmp_path, augment, expansion, monk
     assert "Out-of-fold validation" in summary
     assert "Test confusion matrix" in summary
     assert f"{player_dim} features per seat" in summary
-    if expansion:
+    if expansion or opening:
         assert "Evaluation averages probabilities over eight orientations" in summary
+    assert scores["draw_probabilities"]["observed_rate"] == 0.25
+    assert scores["draw_probabilities"]["average_precision"] == 0.25
     assert json.loads((output / "metrics.json").read_text(encoding="utf-8")) == report

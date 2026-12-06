@@ -15,11 +15,15 @@ from .data import (
     MapExample,
     describe_split,
     load_examples,
+    long_game_threshold,
+    seat_swap_channels,
     split_examples,
     validation_folds,
 )
 from .model import OUTCOMES, PolytopiaFairnessCNN, _orient_board
 from .reporting import write_loss_csv, write_loss_plot, write_model_report
+
+GAME_LENGTH_LOSS_WEIGHT = 0.25
 
 
 class _SquareSymmetries(Dataset):
@@ -35,19 +39,24 @@ class _SquareSymmetries(Dataset):
 
     def __getitem__(self, index):
         map_index, orientation = divmod(index, self.views_per_map)
-        board, players, mover, counts = self.maps[map_index]
+        board, *targets = self.maps[map_index]
         quarter_turns, reflect = divmod(orientation, 2)
-        return _orient_board(board, quarter_turns, bool(reflect)), players, mover, counts
+        return _orient_board(board, quarter_turns, bool(reflect)), *targets
 
 
 def _batches(
-    examples: list[MapExample], batch_size: int, generator=None, *, augment: bool = False
+    examples: list[MapExample], batch_size: int, generator=None, *, augment: bool = False,
+    game_length_auxiliary: bool = False,
 ) -> DataLoader:
+    long_games = ()
+    if game_length_auxiliary:
+        long_games = (torch.tensor([example.long_games for example in examples]),)
     maps = TensorDataset(
         torch.from_numpy(np.stack([example.board for example in examples])),
         torch.from_numpy(np.stack([example.players for example in examples])),
         torch.tensor([[example.first_mover] for example in examples], dtype=torch.float32),
         torch.tensor([example.outcome_counts for example in examples], dtype=torch.int64),
+        *long_games,
     )
     data = _SquareSymmetries(maps) if augment else maps
     return DataLoader(
@@ -90,11 +99,34 @@ def _classification_scores(confusion: list[list[int]]) -> dict:
     }
 
 
+def _draw_scores(rows: np.ndarray) -> dict[str, float]:
+    probability, actual_draws, games = rows.T
+    by_score = np.argsort(-probability)
+    ordered = probability[by_score]
+    thresholds = np.r_[ordered[:-1] != ordered[1:], True]
+    true_positives = actual_draws[by_score].cumsum()[thresholds]
+    predicted = games[by_score].cumsum()[thresholds]
+    total_draws = actual_draws.sum()
+    precision = true_positives / predicted
+    average_precision = (
+        np.dot(precision, np.diff(true_positives, prepend=0)) / total_draws if total_draws else 0.0
+    )
+    return {
+        "mean_probability": float(np.dot(probability, games) / games.sum()),
+        "observed_rate": float(total_draws / games.sum()),
+        "brier_score": float(np.sum(
+            actual_draws * (1 - probability)**2 + (games - actual_draws) * probability**2
+        ) / games.sum()),
+        "average_precision": float(average_precision),
+    }
+
+
 @torch.no_grad()
 def _evaluate(model, batches, device, baseline):
     model.eval()
     totals = torch.zeros(3, device=device)
     confusion = torch.zeros((len(OUTCOMES), len(OUTCOMES)), dtype=torch.int64, device=device)
+    draw_rows = []
     for board, players, mover, counts in batches:
         board, players, mover, counts = (
             tensor.to(device) for tensor in (board, players, mover, counts)
@@ -102,6 +134,7 @@ def _evaluate(model, batches, device, baseline):
         log_probs = _log_probabilities(model, board, players, mover)
         observed = counts / counts.sum(dim=1, keepdim=True)
         probabilities = log_probs.exp()
+        draw_rows.append(torch.stack((probabilities[:, 2], counts[:, 2], counts.sum(dim=1)), dim=1))
         # Average across games within each map, then give each map equal weight.
         totals[0] -= (observed * log_probs).sum()
         totals[1] += (probabilities.square() - 2 * observed * probabilities).sum() + len(counts)
@@ -109,12 +142,14 @@ def _evaluate(model, batches, device, baseline):
         # Each map prediction applies to all observed games on that map.
         confusion.index_add_(1, log_probs.argmax(dim=1), counts.T.contiguous())
     log_loss, brier, baseline_loss = (totals / len(batches.dataset)).tolist()
+    draws = torch.cat(draw_rows).cpu().double().numpy()
     return {
         "log_loss": log_loss,
         "brier_score": brier,
         "base_rate_log_loss": baseline_loss,
+        "draw_probabilities": _draw_scores(draws),
         **_classification_scores(confusion.tolist()),
-    }
+    }, draws
 
 
 @dataclass
@@ -125,32 +160,50 @@ class _Fit:
     baseline: torch.Tensor
     game_views: int
 
-    def train_epoch(self, device: str) -> float:
+    def train_epoch(self, device: str) -> tuple[float, float | None]:
         self.model.train()
         accumulated_loss = torch.zeros((), device=device)
-        for board, players, mover, counts in self.batches:
-            board, players, mover, counts = (
-                tensor.to(device) for tensor in (board, players, mover, counts)
-            )
+        accumulated_auxiliary = torch.zeros((), device=device)
+        for batch in self.batches:
+            board, players, mover, counts, *auxiliary = (tensor.to(device) for tensor in batch)
             self.optimizer.zero_grad()
             # Each recorded game contributes a likelihood term.
-            loss_sum = -(counts * _log_probabilities(self.model, board, players, mover)).sum()
-            (loss_sum / counts.sum()).backward()
+            if auxiliary:
+                logits, long_game_logits = self.model.training_logits_with_game_length(
+                    board, players, mover
+                )
+                log_probs = logits.log_softmax(dim=1)
+                games = counts.sum(dim=1)
+                auxiliary_loss = torch.nn.functional.binary_cross_entropy_with_logits(
+                    long_game_logits, auxiliary[0] / games, weight=games, reduction="sum"
+                )
+                accumulated_auxiliary += auxiliary_loss.detach()
+            else:
+                log_probs = _log_probabilities(self.model, board, players, mover)
+                auxiliary_loss = 0.0
+            loss_sum = -(counts * log_probs).sum()
+            ((loss_sum + GAME_LENGTH_LOSS_WEIGHT * auxiliary_loss) / counts.sum()).backward()
             self.optimizer.step()
             accumulated_loss += loss_sum.detach()
         loss = accumulated_loss.item() / self.game_views
-        if not math.isfinite(loss):
+        length_loss = (
+            accumulated_auxiliary.item() / self.game_views
+            if self.model.game_length_auxiliary else None
+        )
+        if not math.isfinite(loss) or (length_loss is not None and not math.isfinite(length_loss)):
             raise ValueError("Training loss became non-finite")
-        return loss
+        return loss, length_loss
 
 
-def _pool_validation(fold_scores: list[dict], sizes: list[int]) -> dict:
+def _pool_validation(fold_scores: list[dict], sizes: list[int], draws: list[np.ndarray]) -> dict:
     confusion = np.sum([score["confusion_matrix"] for score in fold_scores], axis=0)
     return {
         key: sum(score[key] * size for score, size in zip(fold_scores, sizes, strict=True))
         / sum(sizes)
         for key in ("log_loss", "brier_score", "base_rate_log_loss")
-    } | _classification_scores(confusion.tolist())
+    } | _classification_scores(confusion.tolist()) | {
+        "draw_probabilities": _draw_scores(np.concatenate(draws)),
+    }
 
 
 def train(
@@ -170,6 +223,9 @@ def train(
     capital_pooling: bool = False,
     average_orientations: bool = False,
     factorized_outcomes: bool = False,
+    seat_symmetry: bool = False,
+    village_pooling: bool = False,
+    game_length_auxiliary: bool = False,
     model_seed: int | None = None,
     folds: int = 5,
 ) -> dict:
@@ -188,7 +244,10 @@ def train(
         raise ValueError("Learning rate must be finite and positive")
     if device.startswith("cuda") and not torch.cuda.is_available():
         raise ValueError("CUDA is unavailable in this PyTorch environment")
-    config_id, config, examples = load_examples(database, config_id, feature_schema=feature_schema)
+    config_id, config, examples = load_examples(
+        database, config_id, feature_schema=feature_schema,
+        game_length_auxiliary=game_length_auxiliary,
+    )
     test_examples = split_examples(examples, seed)["test"]
     test_families = {example.family for example in test_examples}
     development = [example for example in examples if example.family not in test_families]
@@ -214,20 +273,39 @@ def train(
         model_config["average_orientations"] = True
     if factorized_outcomes:
         model_config["factorized_outcomes"] = True
+    if seat_symmetry:
+        model_config["seat_permutation"], model_config["seat_signed_channels"] = seat_swap_channels(
+            board_channels
+        )
+    if village_pooling:
+        if "contested_village" not in board_channels:
+            raise ValueError("Village pooling requires v3 expansion or v4 opening features")
+        model_config["village_pool_channels"] = tuple(board_channels.index(name) for name in (
+            "tiles.structure=1", "tiles.capital=1", "tiles.capital=2", "expansion_advantage",
+            "contested_village",
+        ))
+    if game_length_auxiliary:
+        model_config["game_length_auxiliary"] = True
 
     def initialize_fit(rows: list[MapExample], details: dict) -> _Fit:
         torch.manual_seed(model_seed)
         generator = torch.Generator().manual_seed(model_seed)
-        batches = _batches(rows, batch_size, generator, augment=augment)
+        batches = _batches(
+            rows, batch_size, generator, augment=augment,
+            game_length_auxiliary=game_length_auxiliary,
+        )
         counts = torch.tensor([details["outcomes"][name] + 1 for name in OUTCOMES], device=device)
         baseline = counts / counts.sum()
         model = PolytopiaFairnessCNN(**model_config).to(device)
-        if factorized_outcomes:
-            with torch.no_grad():
+        with torch.no_grad():
+            if factorized_outcomes:
                 seat_1, seat_2, draw = baseline
-                model.prediction_head[-1].bias.copy_(
+                model.prediction_head[-1].bias[:2].copy_(
                     torch.stack((seat_1.log() - seat_2.log(), torch.logit(draw)))
                 )
+            if game_length_auxiliary:
+                rate = (sum(row.long_games for row in rows) + 1) / (details["games"] + 2)
+                model.prediction_head[-1].bias[2] = math.log(rate / (1 - rate))
         optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
         return _Fit(model, optimizer, batches, baseline, details["games"] * views_per_map)
 
@@ -247,23 +325,34 @@ def train(
     cv_epochs = epochs if fold_runs else 0
     for epoch in range(1, cv_epochs + 1):
         scores = []
+        draw_rows = []
         total_train_loss = 0.0
+        total_auxiliary_loss = 0.0
         for (fit, batches), fold in zip(fold_runs, fold_reports, strict=True):
-            train_loss = fit.train_epoch(device)
-            validation = _evaluate(fit.model, batches, device, fit.baseline)
+            train_loss, length_loss = fit.train_epoch(device)
+            validation, draws = _evaluate(fit.model, batches, device, fit.baseline)
             scores.append(validation)
+            draw_rows.append(draws)
             total_train_loss += train_loss * fit.game_views
+            if length_loss is not None:
+                total_auxiliary_loss += length_loss * fit.game_views
             fold["history"].append({
                 "epoch": epoch, "train_log_loss": train_loss, "validation": validation,
+                "train_game_length_log_loss": length_loss,
             })
-        validation = _pool_validation(scores, fold_sizes)
+        validation = _pool_validation(scores, fold_sizes, draw_rows)
         train_loss = total_train_loss / training_game_views
         score = validation["log_loss"]
         if not math.isfinite(score):
             raise ValueError(f"Cross-validation loss became non-finite at epoch {epoch}")
         if score < best_score:
             best_score, best_epoch = score, epoch
-        history.append({"epoch": epoch, "train_log_loss": train_loss, "validation": validation})
+        history.append({
+            "epoch": epoch, "train_log_loss": train_loss, "validation": validation,
+            "train_game_length_log_loss": (
+                total_auxiliary_loss / training_game_views if game_length_auxiliary else None
+            ),
+        })
         print(
             f"CV epoch {epoch}/{epochs} train {train_loss:.4f} validation {score:.4f}",
             flush=True,
@@ -276,12 +365,15 @@ def train(
     refit = initialize_fit(development, split_details["train"])
     refit_history = []
     for epoch in range(1, best_epoch + 1):
-        loss = refit.train_epoch(device)
-        refit_history.append({"epoch": epoch, "train_log_loss": loss, "validation": None})
+        loss, length_loss = refit.train_epoch(device)
+        refit_history.append({
+            "epoch": epoch, "train_log_loss": loss, "validation": None,
+            "train_game_length_log_loss": length_loss,
+        })
         print(f"Final fit epoch {epoch}/{best_epoch} train log loss {loss:.4f}", flush=True)
     model = refit.model
     test = (
-        _evaluate(model, _batches(test_examples, batch_size), device, refit.baseline)
+        _evaluate(model, _batches(test_examples, batch_size), device, refit.baseline)[0]
         if test_examples
         else None
     )
@@ -312,6 +404,13 @@ def train(
             "views_per_map": views_per_map,
             "average_orientations": average_orientations,
             "factorized_outcomes": factorized_outcomes,
+            "seat_symmetry": seat_symmetry,
+            "village_pooling": village_pooling,
+            "game_length_auxiliary": game_length_auxiliary,
+            "long_game_threshold_rounds": (
+                long_game_threshold(config.round_cap) if game_length_auxiliary else None
+            ),
+            "game_length_loss_weight": GAME_LENGTH_LOSS_WEIGHT if game_length_auxiliary else None,
         },
         "splits": split_details,
         "selected_epoch": best_epoch,

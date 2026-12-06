@@ -5,9 +5,16 @@ import pytest
 
 pytest.importorskip("torch")
 
+from polytopia_fairness.ml.data import (  # noqa: E402
+    FEATURE_NAMES,
+    OPENING_FEATURE_SCHEMA,
+    encode_observable,
+    seat_swap_channels,
+)
 from polytopia_fairness.ml.features import (  # noqa: E402
     EXPANSION_SCALAR_NAMES,
     EXPANSION_SPATIAL_NAMES,
+    OPENING_SCALAR_NAMES,
     PLAYER_NAMES,
     SCALAR_NAMES,
     SPATIAL_NAMES,
@@ -166,18 +173,59 @@ def test_village_population_potential_uses_starting_tech_and_neutral_resources()
     np.testing.assert_array_equal(expanded.scalars_raw[:, -4:], [[1, 1, 2, 2], [1, 1, -1, 0]])
 
 
-@pytest.mark.parametrize("include_expansion", [False, True])
-def test_seat_swap_and_rotation(include_expansion):
+def test_opening_routes_include_villages_ruins_and_upgrade_wait():
+    state = sample()
+    state['tiles.structure'][0, 3] = 2
+    state['tiles.owner'][0, [1, 5]] = 1
+    state['tiles.city'][0, [1, 5]] = 0
+    state['tiles.resource'][0, [1, 5]] = 1
+    state['players.stars'][0, 0] = 1
+    features = engineer_features(state, include_opening=True)
+    seat_1 = dict(zip(OPENING_SCALAR_NAMES, features.scalars_raw[0, -9:], strict=True))
+    assert seat_1 == {
+        'first_village_capture_turn': 3,
+        'first_ruin_explore_turn': 3,
+        'two_village_capture_turn': 8,
+        'village_and_ruin_completion_turn': 5,
+        'two_ruin_explore_turn': 6,
+        'two_objective_turn_before_opponent': 5,
+        'first_capital_upgrade_wait_turns': 2,
+        'opposing_capital_turns': 4,
+        'opposing_capital_bottleneck_tiles': 0,
+    }
+    assert features.spatial_raw[-2, 2, 2] == 3  # Seat 1's ruin exploration turn.
+    assert features.spatial_raw[-2, 0, 1] == -1  # Non-objective tile.
+    state['current_player'][:] = 2
+    second = engineer_features(state, include_opening=True)
+    assert second.scalars_raw[0, -4] == -1  # Seat 1 loses the completion tie at the ruin.
+
+
+def test_capital_access_distinguishes_mandatory_tiles_and_disconnection():
+    state = sample()
+    state['tiles.terrain'][:] = 1
+    state['tiles.terrain'][0, [0, 6, 12, 18, 24]] = 3
+    features = engineer_features(state, include_opening=True)
+    np.testing.assert_array_equal(features.scalars_raw[:, -2:], [[4, 3], [4, 3]])
+    state['tiles.terrain'][0, 12] = 1
+    features = engineer_features(state, include_opening=True)
+    np.testing.assert_array_equal(features.scalars_raw[:, -2:], [[-1, -1], [-1, -1]])
+
+
+@pytest.mark.parametrize(("include_expansion", "include_opening"), [
+    (False, False), (True, False), (True, True),
+])
+def test_seat_swap_and_rotation(include_expansion, include_opening):
     s = sample()
     s['units.kind'][0, 0] = 3
-    f = engineer_features(s, include_expansion=include_expansion)
+    options = dict(include_expansion=include_expansion, include_opening=include_opening)
+    f = engineer_features(s, **options)
     # Rotate 180 degrees; remap each ruling-city index as well.
     r = {k: v.copy() for k, v in s.items()}
     for k in r:
         if k.startswith(('tiles.', 'cities.', 'units.')):
             r[k] = r[k][:, ::-1].copy()
     r['tiles.city'] = np.where(r['tiles.city'] >= 0, 24-r['tiles.city'], -1)
-    rotated = engineer_features(r, include_expansion=include_expansion)
+    rotated = engineer_features(r, **options)
     np.testing.assert_array_equal(rotated.spatial, f.spatial[:, ::-1, ::-1])
     np.testing.assert_array_equal(rotated.player_features, f.player_features)
     for k in ('tiles.owner', 'tiles.capital', 'cities.owner', 'units.owner'):
@@ -185,11 +233,26 @@ def test_seat_swap_and_rotation(include_expansion):
     for k in ('players.tech', 'players.stars'):
         r[k] = r[k][:, ::-1]
     r['current_player'][:] = 2
-    swapped = engineer_features(r, include_expansion=include_expansion)
+    swapped = engineer_features(r, **options)
     np.testing.assert_array_equal(swapped.player_features, rotated.player_features[::-1])
     np.testing.assert_array_equal(swapped.spatial[4], rotated.spatial[5])
     np.testing.assert_array_equal(swapped.spatial[15], -rotated.spatial[15])
     if include_expansion:
-        np.testing.assert_array_equal(swapped.spatial[-3], rotated.spatial[-2])
-        np.testing.assert_array_equal(swapped.spatial[-1], rotated.spatial[-1])
+        start = len(SPATIAL_NAMES)
+        np.testing.assert_array_equal(swapped.spatial[start], rotated.spatial[start + 1])
+        np.testing.assert_array_equal(swapped.spatial[start + 2], rotated.spatial[start + 2])
+    if include_opening:
+        np.testing.assert_array_equal(swapped.spatial[-2:], rotated.spatial[-2:][::-1])
+        explored = np.zeros((1, 2, 25), dtype=bool)
+        explored[0, 0, :5] = True
+        s['units.kind'][0, 0] = r['units.kind'][0, -1] = 2  # Use the raw encoder's Bardur ABI.
+        s['tiles.explored'] = explored
+        r['tiles.explored'] = explored[:, ::-1, ::-1]
+        board, _, _ = encode_observable(s, 5, feature_schema=OPENING_FEATURE_SCHEMA)
+        relabeled, _, _ = encode_observable(r, 5, feature_schema=OPENING_FEATURE_SCHEMA)
+        channels, _ = FEATURE_NAMES[OPENING_FEATURE_SCHEMA]
+        permutation, signed = seat_swap_channels(channels)
+        expected = board[list(permutation), ::-1, ::-1].copy()
+        expected[list(signed)] *= -1
+        np.testing.assert_array_equal(relabeled, expected)
     assert swapped.first_mover.tolist() == [-1]

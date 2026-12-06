@@ -193,7 +193,13 @@ def main():
     training.add_argument("--folds", type=int, default=5, help="Layout-family validation folds")
     training.add_argument("--patience", type=int, help="Stop after this many unimproved epochs")
     training.add_argument("--conv-channels", type=int, nargs=4, metavar="WIDTH")
-    training.add_argument("--expansion-features", action="store_true", help="Use v3 map features")
+    feature_options = training.add_mutually_exclusive_group()
+    feature_options.add_argument(
+        "--expansion-features", action="store_true", help="Use v3 map features"
+    )
+    feature_options.add_argument(
+        "--opening-features", action="store_true", help="Use v4 village, ruin and access features"
+    )
     training.add_argument(
         "--capital-pooling", action="store_true", help="Pool globally and at capitals"
     )
@@ -202,6 +208,15 @@ def main():
     )
     training.add_argument(
         "--factorized-outcomes", action="store_true", help="Separate draws from decisive wins"
+    )
+    training.add_argument(
+        "--seat-symmetry", action="store_true", help="Enforce symmetry under seat relabeling"
+    )
+    training.add_argument(
+        "--village-pooling", action="store_true", help="Pool at expansion and contested villages"
+    )
+    training.add_argument(
+        "--game-length-auxiliary", action="store_true", help="Learn to predict reaching half the cap"
     )
     training.add_argument("--batch-size", type=int, default=16)
     training.add_argument("--learning-rate", type=float, default=1e-3)
@@ -228,6 +243,7 @@ def main():
                     DEFAULT_DB,
                     EXPANSION_FEATURE_SCHEMA,
                     FEATURE_SCHEMA,
+                    OPENING_FEATURE_SCHEMA,
                 )
                 from .ml.train import train
             except ModuleNotFoundError as error:
@@ -241,7 +257,11 @@ def main():
             database = args.db or DEFAULT_DB
             if args.db is None and not database.is_file() and BUNDLED_CHECKOUT_DB.is_file():
                 database = BUNDLED_CHECKOUT_DB
-            feature_schema = EXPANSION_FEATURE_SCHEMA if args.expansion_features else FEATURE_SCHEMA
+            feature_schema = FEATURE_SCHEMA
+            if args.expansion_features:
+                feature_schema = EXPANSION_FEATURE_SCHEMA
+            elif args.opening_features:
+                feature_schema = OPENING_FEATURE_SCHEMA
             try:
                 report = train(
                     database,
@@ -260,6 +280,9 @@ def main():
                     capital_pooling=args.capital_pooling,
                     average_orientations=args.average_orientations,
                     factorized_outcomes=args.factorized_outcomes,
+                    seat_symmetry=args.seat_symmetry,
+                    village_pooling=args.village_pooling,
+                    game_length_auxiliary=args.game_length_auxiliary,
                     model_seed=args.model_seed,
                 )
             except (FileNotFoundError, sqlite3.Error) as error:

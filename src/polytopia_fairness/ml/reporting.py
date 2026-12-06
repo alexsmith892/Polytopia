@@ -12,12 +12,14 @@ OUTCOME_LABELS = {"seat_1_win": "Seat 1 win", "seat_2_win": "Seat 2 win", "draw"
 
 
 def write_loss_csv(path: Path, report: dict) -> None:
-    refit_losses = {row["epoch"]: row["train_log_loss"] for row in report.get("refit_history", [])}
+    refit = {row["epoch"]: row for row in report.get("refit_history", [])}
+    auxiliary = report["training"].get("game_length_auxiliary", False)
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow((
             "epoch", "train_log_loss", "validation_log_loss", "validation_base_rate_log_loss",
             "selected", "refit_train_log_loss",
+            *(("train_game_length_log_loss", "refit_game_length_log_loss") if auxiliary else ()),
         ))
         for entry in report["history"]:
             validation = entry["validation"]
@@ -25,10 +27,16 @@ def write_loss_csv(path: Path, report: dict) -> None:
             if validation is not None:
                 validation_loss = validation["log_loss"]
                 baseline_loss = validation["base_rate_log_loss"]
+            refit_entry = refit.get(entry["epoch"], {})
+            auxiliary_losses = (
+                entry.get("train_game_length_log_loss"),
+                refit_entry.get("train_game_length_log_loss"),
+            ) if auxiliary else ()
             writer.writerow((
                 entry["epoch"], entry["train_log_loss"], validation_loss, baseline_loss,
                 int(entry["epoch"] == report["selected_epoch"]),
-                refit_losses.get(entry["epoch"]),
+                refit_entry.get("train_log_loss"),
+                *auxiliary_losses,
             ))
 
 
@@ -111,6 +119,17 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
         augmentation_note += "<p>Evaluation averages probabilities over eight orientations.</p>"
     elif views_per_map > 1:
         augmentation_note += "<p>Validation and test use the recorded orientation.</p>"
+    if training.get("seat_symmetry"):
+        augmentation_note += "<p>Relabeling seats swaps their predicted win probabilities.</p>"
+    if training.get("village_pooling"):
+        augmentation_note += "<p>Village pooling summarizes likely and contested sites.</p>"
+    if training.get("game_length_auxiliary"):
+        threshold = training["long_game_threshold_rounds"]
+        weight = training["game_length_loss_weight"]
+        augmentation_note += (
+            f"<p>An auxiliary training loss with weight {weight:g} predicts reaching round "
+            f"{threshold}. Outcome evaluation uses outcome probabilities.</p>"
+        )
     config = report["game_config"]
     channels = len(report["board_channels"])
     player_features = len(report["player_features"])
@@ -173,6 +192,19 @@ def write_model_report(path: Path, report: dict, parameters: int) -> None:
             <th scope="col">Macro F1</th></tr></thead><tbody>{score_rows}</tbody></table></div>
             <p>The baseline uses training outcome frequencies with one added count per class.
             Log loss and multiclass Brier score give each map equal weight.</p>"""
+    draw_rows = "".join(
+        f"<tr><th scope='row'>{name}</th>"
+        f"<td>{draws['mean_probability']:.1%}</td><td>{draws['observed_rate']:.1%}</td>"
+        f"<td>{draws['brier_score']:.3f}</td><td>{draws['average_precision']:.3f}</td></tr>"
+        for name, scores in ((validation_label, validation), ("Test", test))
+        if scores is not None and (draws := scores.get("draw_probabilities"))
+    )
+    if draw_rows:
+        evaluation += f"""<h2>Draw probabilities</h2><div class="table"><table><thead><tr>
+            <th scope="col">Split</th><th scope="col">Mean prediction</th>
+            <th scope="col">Observed draws</th><th scope="col">Draw Brier</th>
+            <th scope="col">Average precision</th></tr></thead><tbody>{draw_rows}</tbody></table>
+            </div><p>Each recorded game contributes to these draw scores.</p>"""
 
     detail = ""
     scores = test if test is not None else validation

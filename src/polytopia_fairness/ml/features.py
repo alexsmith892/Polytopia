@@ -60,6 +60,21 @@ EXPANSION_SCALAR_NAMES = (
     "nearest_two_population_village_turns",
     "best_village_population_within_5_turns",
 )
+OPENING_SPATIAL_NAMES = (
+    "seat_1_opening_objective_turns",
+    "seat_2_opening_objective_turns",
+)
+OPENING_SCALAR_NAMES = (
+    "first_village_capture_turn",
+    "first_ruin_explore_turn",
+    "two_village_capture_turn",
+    "village_and_ruin_completion_turn",
+    "two_ruin_explore_turn",
+    "two_objective_turn_before_opponent",
+    "first_capital_upgrade_wait_turns",
+    "opposing_capital_turns",
+    "opposing_capital_bottleneck_tiles",
+)
 # Resource ID -> starting technology, star cost, and direct population gained.
 RESOURCE_ACTIONS = {
     1: (HUNTING, 2, 1), 2: (FARMING, 5, 2), 3: (FISHING, 2, 1),
@@ -112,6 +127,54 @@ def _reverse(graph: list[list[int]]) -> list[list[int]]:
         for v in edges:
             rev[v].append(u)
     return rev
+
+
+def _opening_routes(graph, objectives, is_village, arrivals, first_mover) -> list[float]:
+    """Earliest one-unit opening to each objective type and each pair type."""
+    own, opponent = arrivals
+    available = objectives[np.isfinite(own[objectives])]
+    # With the same action cost for both seats, turn order breaks arrival ties.
+    ahead = (own < opponent) | ((own == opponent) & first_mover)
+    first = [min(own[available[is_village[available] == kind]], default=math.inf)
+             for kind in (True, False)]
+    pairs = [math.inf] * 3  # Village/village, mixed, ruin/ruin.
+    uncontested = math.inf
+    for origin in available:
+        destinations = available[available != origin]
+        walking = _bfs(graph, [origin])[destinations]
+        # Each objective consumes a turn after the unit arrives on its tile.
+        finish = own[origin] + walking + 2
+        pair_kinds = 2 - int(is_village[origin]) - is_village[destinations].astype(int)
+        for kind in range(3):
+            pairs[kind] = min(pairs[kind], min(finish[pair_kinds == kind], default=math.inf))
+        if ahead[origin]:
+            before_opponent = (finish < opponent[destinations] + 1) | (
+                (finish == opponent[destinations] + 1) & first_mover
+            )
+            uncontested = min(uncontested, min(finish[before_opponent], default=math.inf))
+    return [float(value) if math.isfinite(value) else MISSING
+            for value in (first[0] + 1, first[1] + 1, *pairs, uncontested)]
+
+
+def _capital_bottlenecks(adj, passable, source: int, target: int) -> int:
+    """Count internal tiles that every land route between the capitals must use."""
+    graph = [[neighbor for neighbor in edges if passable[neighbor]] if passable[tile] else []
+             for tile, edges in enumerate(adj)]
+    distance = _bfs(graph, [target])
+    # The caller checks connectivity. Any required tile lies on this shortest path.
+    path = []
+    tile = source
+    while tile != target:
+        tile = next(neighbor for neighbor in graph[tile] if distance[neighbor] < distance[tile])
+        if tile != target:
+            path.append(tile)
+    required = 0
+    for blocked in path:
+        edges = graph[blocked]
+        graph[blocked] = []
+        required += int(not np.isfinite(_bfs(graph, [source])[target]))
+        graph[blocked] = edges
+    return required
 
 
 def movement_graph(
@@ -241,19 +304,23 @@ def engineer_features(
     *,
     movement_points: Sequence[int] | None = None,
     include_expansion: bool = False,
+    include_opening: bool = False,
 ) -> EngineeredFeatures:
     """Extract features from one standard turn-zero observable.npz.
 
     movement_points optionally overrides the two starting-unit movement speeds
     for an ablation (e.g. (1, 1)). It does not override Climbing.
     include_expansion appends village resource and arrival-margin features.
+    include_opening adds expansion, village/ruin routes, upgrade timing and capital access.
     All seats are physical seats 1/2, not current-turn order. No RNG or labels read.
     """
     if isinstance(observable, (str, Path)):
         with np.load(observable, allow_pickle=False) as state:
             return engineer_features(
-                state, movement_points=movement_points, include_expansion=include_expansion
+                state, movement_points=movement_points, include_expansion=include_expansion,
+                include_opening=include_opening,
             )
+    include_expansion = include_expansion or include_opening
     state = observable
     if int(_single(state, "turn", ())) != 0:
         raise ValueError("Only pre-action turn-zero states are supported")
@@ -317,6 +384,7 @@ def engineer_features(
     geo = np.stack([_bfs(adj, [caps[0]]), _bfs(adj, [caps[1]]),
                     _bfs(adj, villages), _bfs(adj, ruins)])
     capital_turns, village_turns, ruin_turns = [], [], []
+    movement_graphs, passable_tiles = [], []
     for p, c in enumerate(caps):
         # City tiles count as roads, but only neutral/friendly roads speed up a seat.
         friendly_roads = (roads | (structure == VILLAGE) | (city_owner != 0)) & (
@@ -327,6 +395,9 @@ def engineer_features(
         )
         if not passable[c]:
             raise ValueError("Starting capital is not passable for its unit")
+        if include_opening:
+            movement_graphs.append(graph)
+            passable_tiles.append(passable)
         reverse = _reverse(graph)
         capital_turns.append(_bfs(graph, [c]))
         village_turns.append(_bfs(reverse, [int(v) for v in villages if passable[v]]))
@@ -366,6 +437,15 @@ def engineer_features(
         spatial_raw = np.vstack((spatial_raw, potential, contested_plane))
         spatial = np.vstack((spatial, potential / 10, contested_plane))
 
+    if include_opening:
+        objectives = np.concatenate((villages, ruins))
+        is_village = np.zeros(n, dtype=bool)
+        is_village[villages] = True
+        objective_turns = np.full_like(cap, np.inf)
+        objective_turns[:, objectives] = cap[:, objectives] + 1
+        spatial_raw = np.vstack((spatial_raw, _clean(objective_turns)))
+        spatial = np.vstack((spatial, _scaled_dist(objective_turns, scale)))
+
     land = np.isin(terrain, (FIELD, FOREST, MOUNTAIN))
     raw_scalars, base = [], []
     for p, c in enumerate(caps):
@@ -397,12 +477,31 @@ def engineer_features(
         # Standard initial capital income: engine production + capital bonus;
         # no markets, embassies, riots or sieges in the supported starting state.
         income = max(0, int(production[c]) + 1 + min(0, int(progress[c])))
+        if include_opening:
+            opponent = 1 - p
+            target = caps[opponent]
+            travel = cap[p, target]
+            linked = np.isfinite(travel)
+            wait = MISSING
+            if cost != MISSING:
+                deficit = max(0, cost - stars[p])
+                wait = math.ceil(deficit / income) if income else (MISSING if deficit else 0)
+            raw_scalars[-1].extend(_opening_routes(
+                movement_graphs[p], objectives, is_village, cap[[p, opponent]], mover == p + 1
+            ))
+            raw_scalars[-1].extend((
+                wait,
+                float(travel) if linked else MISSING,
+                _capital_bottlenecks(adj, passable_tiles[p], c, target) if linked else MISSING,
+            ))
         base.append([*tech[p, list(TECH_IDS)], stars[p] / 10.0, level[c] / 5.0,
                      pop[c] / 10.0, income / 10.0])
     scalars_raw = np.asarray(raw_scalars, np.float32)
     factors = [scale, scale, 10, 10, 10, 1, 10, 10, scale]
     if include_expansion:
         factors.extend((10, 10, scale, 10))
+    if include_opening:
+        factors.extend([scale] * len(OPENING_SCALAR_NAMES))
     factors = np.asarray(factors, dtype=np.float32)
     scalars = np.where(scalars_raw == MISSING, MISSING, scalars_raw / factors)
     players = np.concatenate((np.asarray(base, np.float32), scalars), axis=1)

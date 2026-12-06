@@ -117,6 +117,31 @@ population potential and the best population potential within five turns.
 The travel distance uses the usual missing sentinel and distance scale. The
 counts and population potential are divided by 10.
 
+## Opening features in v4
+
+`bardur-observable-v4` keeps all v3 features and adds two planes and nine scalars
+per seat, for a total of 49 planes and 37 features per seat. The new planes show
+each seat's estimated completion turn at every village or ruin. Other tiles
+and unreachable objectives have value `-1`.
+
+| Added player feature | Definition |
+| --- | --- |
+| First village capture and ruin exploration | Minimum completion turn for each kind of objective |
+| Two villages, village and ruin, and two ruins | Minimum completion turn for each pair type, using one land unit and allowing either order |
+| Two objectives before the opponent | Fastest two-objective route that finishes each objective before the opponent could complete it by going there directly. The first mover wins equal-turn ties. |
+| First capital upgrade wait | Additional income turns needed to afford the direct upgrade cost, using starting stars and constant initial income |
+| Opposing capital travel | Static land travel turns from the player's capital to the opposing capital |
+| Opposing capital bottleneck tiles | Number of internal tiles whose removal disconnects the capitals under that seat's land passability rules |
+
+An objective costs one action turn after arrival in these estimates. Routes use
+the starting movement graph throughout, with no combat, reinforcements, fog,
+naval routes, or changes from collecting a ruin reward. Upgrade timing counts
+income waits and assumes the available population actions can be taken once
+affordable. A missing route, inaccessible opposing capital, or impossible
+upgrade uses `-1`. All new values use the same board-side-minus-one scaling as
+the other turn and distance features. The feature cache stores the full v4
+encoding under `data/feature-cache/bardur-observable-v4/`.
+
 ## Missing values and normalization
 
 * Distances and upgrade cost that do not exist are `-1`, not infinity or zero.

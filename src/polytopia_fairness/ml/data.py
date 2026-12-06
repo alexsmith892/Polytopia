@@ -21,6 +21,8 @@ from ..storage import json_digest
 from .features import (
     EXPANSION_SCALAR_NAMES,
     EXPANSION_SPATIAL_NAMES,
+    OPENING_SCALAR_NAMES,
+    OPENING_SPATIAL_NAMES,
     PLAYER_NAMES,
     SPATIAL_NAMES,
     TECH_IDS,
@@ -35,6 +37,7 @@ RAW_FEATURE_SCHEMA = "bardur-observable-v1"
 # Bump when the encoded inputs change so earlier cache entries stay isolated.
 FEATURE_SCHEMA = "bardur-observable-v2"
 EXPANSION_FEATURE_SCHEMA = "bardur-observable-v3"
+OPENING_FEATURE_SCHEMA = "bardur-observable-v4"
 UPSTREAM_COMMIT = "03b8dd2680e2fbff716e1a14d9857e951b87f0ea"
 TILE_CATEGORIES = {
     "tiles.terrain": (1, 2, 3, 4, 5, 6),
@@ -57,7 +60,41 @@ FEATURE_NAMES = {
     EXPANSION_FEATURE_SCHEMA: (
         BOARD_CHANNELS + EXPANSION_SPATIAL_NAMES, PLAYER_NAMES + EXPANSION_SCALAR_NAMES,
     ),
+    OPENING_FEATURE_SCHEMA: (
+        BOARD_CHANNELS + EXPANSION_SPATIAL_NAMES + OPENING_SPATIAL_NAMES,
+        PLAYER_NAMES + EXPANSION_SCALAR_NAMES + OPENING_SCALAR_NAMES,
+    ),
 }
+
+
+def seat_swap_channels(channels: tuple[str, ...]) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Channel permutation and sign flips needed to relabel physical seats."""
+    pairs = (
+        ("tiles.capital=1", "tiles.capital=2"),
+        ("tiles.owner=1", "tiles.owner=2"),
+        ("units.owner=1", "units.owner=2"),
+        ("tiles.explored.seat_1", "tiles.explored.seat_2"),
+        ("capital_1_steps", "capital_2_steps"),
+        ("capital_1_turns", "capital_2_turns"),
+        *((f"seat_1_{suffix}", f"seat_2_{suffix}") for suffix in (
+            "nearest_village_turns", "nearest_ruin_turns", "reachable", "reachable_one_turn",
+            "village_population_potential", "opening_objective_turns",
+        )),
+    )
+    indexes = {name: index for index, name in enumerate(channels)}
+    permutation = list(range(len(channels)))
+    for first, second in pairs:
+        if first in indexes:
+            permutation[indexes[first]], permutation[indexes[second]] = (
+                indexes[second], indexes[first]
+            )
+    signed = tuple(indexes[name] for name in ("capital_turn_difference", "expansion_advantage")
+                   if name in indexes)
+    return tuple(permutation), signed
+
+
+def long_game_threshold(round_cap: int) -> int:
+    return (round_cap + 1) // 2
 
 
 @dataclass(frozen=True)
@@ -67,6 +104,7 @@ class MapExample:
     players: np.ndarray
     first_mover: float
     outcome_counts: tuple[int, int, int]
+    long_games: int | None = None
 
 
 def encode_observable(
@@ -102,7 +140,8 @@ def encode_observable(
 
     if feature_schema != RAW_FEATURE_SCHEMA:
         engineered = engineer_features(
-            snapshot, include_expansion=feature_schema == EXPANSION_FEATURE_SCHEMA
+            snapshot, include_expansion=feature_schema == EXPANSION_FEATURE_SCHEMA,
+            include_opening=feature_schema == OPENING_FEATURE_SCHEMA,
         )
         board = np.concatenate((board, engineered.spatial), axis=0)
         return board, engineered.player_features, float(engineered.first_mover[0])
@@ -206,7 +245,8 @@ def _cached_encoding(
 
 
 def load_examples(
-    path: Path, config_id: str | None = None, *, feature_schema: str = FEATURE_SCHEMA
+    path: Path, config_id: str | None = None, *, feature_schema: str = FEATURE_SCHEMA,
+    game_length_auxiliary: bool = False,
 ) -> tuple[str, Config, list[MapExample]]:
     """Read one frozen experiment in a single read-only SQLite transaction."""
     if feature_schema not in FEATURE_NAMES:
@@ -229,9 +269,20 @@ def load_examples(
         if config.upstream_commit != UPSTREAM_COMMIT or json_digest(config.as_dict()) != config_id:
             raise ValueError("The stored configuration does not match the encoder's pinned rules")
 
+        lengths = {}
+        if game_length_auxiliary:
+            lengths = {
+                (family, map_id): (total, long_games)
+                for family, map_id, total, long_games in db.execute(
+                    """SELECT layout_family_id, ordered_map_id, COUNT(*),
+                              SUM(rounds_completed >= ?)
+                       FROM games WHERE config_id = ? GROUP BY layout_family_id, ordered_map_id""",
+                    (long_game_threshold(config.round_cap), config_id),
+                )
+            }
         rows = db.execute(
-            """SELECT labels.layout_family_id, labels.games, labels.seat_1_wins,
-                      labels.seat_2_wins, labels.draws, maps.observable_sha256,
+            """SELECT labels.layout_family_id, labels.ordered_map_id, labels.games,
+                      labels.seat_1_wins, labels.seat_2_wins, labels.draws, maps.observable_sha256,
                       artifacts.raw_bytes, artifacts.data
                FROM map_labels AS labels
                JOIN maps USING (config_id, ordered_map_id)
@@ -241,7 +292,7 @@ def load_examples(
             (config_id,),
         )
         examples = []
-        for family, games, seat_1, seat_2, draws, digest, length, blob in rows:
+        for family, map_id, games, seat_1, seat_2, draws, digest, length, blob in rows:
             counts = (seat_1, seat_2, draws)
             if games < 1 or games != sum(counts):
                 raise ValueError(f"Invalid outcome counts for family {family}")
@@ -251,7 +302,12 @@ def load_examples(
             board, players, mover = _cached_encoding(
                 payload, digest, config.board_size, feature_schema
             )
-            examples.append(MapExample(family, board, players, mover, counts))
+            long_games = None
+            if game_length_auxiliary:
+                total, long_games = lengths.get((family, map_id), (0, 0))
+                if total != games or not draws <= long_games <= games:
+                    raise ValueError(f"Invalid game-length counts for family {family}")
+            examples.append(MapExample(family, board, players, mover, counts, long_games))
     if not examples:
         raise ValueError(f"No completed games for configuration {config_id}")
     return config_id, config, examples

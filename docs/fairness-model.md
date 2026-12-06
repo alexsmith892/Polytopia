@@ -139,6 +139,62 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
   --factorized-outcomes --out results/cnn-expansion-v3-half-5fold-repeat
 ```
 
+## Opening features and CNN variants
+
+The v4 model adds opening-route estimates for village captures and ruin
+exploration, capital upgrade timing, and land access between capitals. It keeps
+all v3 inputs and stores the resulting 49 planes and 37 features per seat in the
+same versioned per-map cache. [Feature definitions](../src/polytopia_fairness/ml/engineered-features.md#opening-features-in-v4)
+
+```mermaid
+flowchart LR
+    B["v4 pre-action board planes"] --> S["Original and seat-swapped inputs"]
+    P["Player features and first mover"] --> S
+    S --> C["Shared CNN"]
+    C --> G["Global board pooling"]
+    C --> V["Village pooling<br/>Seat 1, seat 2, contested"]
+    G --> H["Shared outcome head"]
+    V --> H
+    S --> E["Shared player encoder and mover"]
+    E --> H
+    H --> D["Win odds swap with seats<br/>Draw probability stays fixed"]
+    H --> A["Auxiliary game-length logit<br/>Training only"]
+```
+
+`--seat-symmetry` takes half the difference of the two decisive logits and
+averages the draw logits. Relabeling the board, players, mover, and Elo swaps win
+probabilities. `--village-pooling` summarizes CNN tile embeddings and counts for
+neutral villages closer to each seat and for contested villages, alongside the
+global board embedding. It works with the v3 or v4 schema.
+
+`--game-length-auxiliary` uses verified game records to learn a second binary
+target, reaching at least half the configured round cap. Its log loss enters
+training with weight `0.25` and appears separately in the loss CSV. Inference
+still uses only starting inputs. Epoch selection uses the usual outcome log
+loss. Reports include draw Brier score, average precision, mean predicted draw
+probability, and observed draw rate.
+
+```sh
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --db data/fairness.sqlite3 --device cuda --augment --folds 5 --epochs 12 --patience 4 \
+  --conv-channels 16 32 64 64 --opening-features --average-orientations \
+  --factorized-outcomes --seat-symmetry --village-pooling --game-length-auxiliary \
+  --out results/cnn-opening-v4-all-5fold
+```
+
+A one-epoch CPU verification run enabled all four options on the same five
+development folds and held-out test set. Its checkpoint and reports are in
+`results/cnn-opening-v4-all-5fold-smoke/`.
+
+| Evaluation | Log loss | Accuracy | Macro precision | Macro recall | Macro F1 | Draw average precision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Out-of-fold validation | 0.8361 | 61.6% | 41.1% | 44.2% | 42.5% | 0.0873 |
+| Held-out test after refit | 0.8067 | 63.8% | 42.5% | 46.8% | 44.5% | 0.1456 |
+
+The test model averaged 5.3% draw probability across games, with an observed
+draw rate of 9.1% and zero draws selected as the highest-probability outcome.
+The verification run measured the combined configuration for one epoch.
+
 ## Earlier expanded dataset comparison
 
 The 389-map experiment used the same layout families for each comparison
