@@ -235,6 +235,11 @@ PY
 
 ### 1. Set up the experiment environment
 
+Run commands from the repository root. Use the locked CPU training environment
+for the prepared archive with `uv sync --frozen --extra training`. For native
+replay and collection as well, initialize the pinned submodule and add
+`--extra simulation` to that command.
+
 Run commands from the repository root. For collection or replay, use the pinned engine and weights from the submodule. On Linux or WSL, [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) initializes the submodule, builds the engine, and installs the project environment. For classifier training, add NumPy, SciPy, PyTorch, and Matplotlib. Use a CUDA-capable PyTorch environment for GPU fits. The original full refits recorded PyTorch `2.7.1+cu126`, AdamW with learning rate `0.001`, and batches of 32. A CPU-only environment is sufficient to read results, fit logistic regression from prepared archives, or score saved maps.
 
 ```sh

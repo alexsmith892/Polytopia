@@ -40,7 +40,8 @@ JAX_PLATFORMS=cpu uv run --locked --extra inference --extra simulation \
 
 The first run builds the pinned Rust extension and JIT-compiles the policy.
 The 12-game example exercises the workflow. Confirmation typically takes about
-100 decisive games or more. For an initial screening run, omit `--games`. Use a new output directory for each invocation. Every
+100 decisive games or more. Long games can make large CPU budgets slow. For an initial
+screening run, omit `--games`. Use a new output directory for each invocation. Every
 shortlisted map has a board preview, saved start, and receipt under
 `runs/my-search/maps/`. The `search.json` file lists the exported paths and
 results. A small seed range may contain zero eligible maps. `scores.json` shows

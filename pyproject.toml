@@ -11,6 +11,7 @@ dependencies = ["numpy>=2,<3", "scipy>=1.14,<2"]
 
 [project.optional-dependencies]
 inference = ["torch>=2.7,<3"]
+training = ["torch>=2.7,<3", "matplotlib>=3.8,<4"]
 simulation = ["polytopia-bot", "polytopia-engine-rs"]
 cuda = ["polytopia-bot", "polytopia-engine-rs", "jax[cuda12]==0.11.2; sys_platform == 'linux'"]
 
