@@ -71,6 +71,13 @@ train the [logistic baseline](../README.md#logistic-fairness-baseline) and the
 [fairness CNN](fairness-model.md#train-on-existing-matches). See the
 [original project spec](project-spec.md) for the research plan.
 
+The latest CNN input schema is v5 (`--multinomial-features`): 49 board planes
+and 68 features per seat, including the opening estimates and 31 multinomial
+baseline metrics. See the [v5 training command](fairness-model.md#train-on-existing-matches)
+and [feature definitions](../src/polytopia_fairness/ml/engineered-features.md#multinomial-features-in-v5).
+The trainer still defaults to v2; saved checkpoints identify their own schema
+and architecture. The CNN guide preserves the historical v3/v4 measurements.
+
 Four games per map provide noisy empirical probabilities. Preserve the
 individual outcomes and group evaluation splits by `layout_family_id` to keep
 held-out map families independent.

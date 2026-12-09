@@ -11,3 +11,14 @@ data/
 runs/
 /results/
 .DS_Store
+
+# Local data and handoff packages
+/hero-history/
+/hero-history.zip
+/plato-model-bundle/
+/plato-model-bundle.zip
+/plato-training-and-evaluation/
+/plato-training-and-evaluation.zip
+/plato-fairness-experiments.bundle
+/SHA256SUMS.txt
+/START-HERE.txt

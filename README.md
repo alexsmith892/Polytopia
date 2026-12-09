@@ -291,6 +291,29 @@ and opponent-proximity interactions. Seat-specific quantities enter as
 first-minus-second differences plus totals. Use `audit-run` only on a fresh,
 replay-verified run that was not used to select or fit the model.
 
+## V5 fairness CNN
+
+The latest CNN feature schema, `bardur-observable-v5`, combines 49 board planes
+with 68 features per seat. It keeps the v4 opening estimates and adds 31 scalars
+per seat from the multinomial logistic baseline. Train it on the combined dataset:
+
+```bash
+uv run --locked --with torch --with matplotlib polytopia-fairness train \
+  --db data/datasets/fairness.sqlite3 --multinomial-features \
+  --augment --average-orientations --conv-channels 16 32 64 64 \
+  --factorized-outcomes --seat-symmetry --village-pooling \
+  --out results/cnn-hybrid-v5
+```
+
+This example uses five layout-family validation folds, refits at the selected
+epoch, and evaluates on a separate test holdout. Add `--device cuda` with a
+CUDA-enabled PyTorch installation. The v5 schema and architecture options are
+explicit flags; omitting them still uses the v2 schema and default architecture.
+See the [CNN guide](docs/fairness-model.md) for input shapes, checkpoint loading,
+and historical v3/v4 results, and the
+[v5 feature definitions](src/polytopia_fairness/ml/engineered-features.md#multinomial-features-in-v5)
+for feature order and scaling.
+
 ## Development and attribution
 
 Use feature branches, focused commits, and reviewed changes to dependency locks

@@ -3,24 +3,28 @@
 `src/polytopia_fairness/ml/features.py` reads the **pre-action** `observable.npz`
 produced by the simulation pipeline. It does not read seeds, results, IDs, traces,
 or the lossless restart state. It supports regular two-seat square maps and the
-native field shapes, with or without a singleton game axis. The feature schema
-is ordered and named by `SPATIAL_NAMES`, `SCALAR_NAMES` and `PLAYER_NAMES`.
+native field shapes, with or without a singleton game axis. The complete encoded
+schema is ordered by `data.FEATURE_NAMES`; `SPATIAL_NAMES`, `SCALAR_NAMES`,
+`PLAYER_NAMES`, and the version-specific name tuples define its components.
 
 ## Use with the generalized CNN
 
-The default `bardur-observable-v2` schema pairs 27 raw board planes with 17
-engineered planes and 24 features per seat. The selected five-fold checkpoint
-uses `bardur-observable-v3` with 47 board planes and 28 features per seat. Its
-[input and architecture diagrams](../../../docs/fairness-model.md#engineered-inputs-for-the-selected-model)
-show where the v3 expansion features enter the CNN. For inference, read the
-schema from the checkpoint.
+The latest schema, `bardur-observable-v5`, pairs 27 raw board planes with 22
+engineered planes and 68 features per seat. Select it with the trainer's
+`--multinomial-features` flag. The default remains `bardur-observable-v2`, with
+44 board planes and 24 features per seat. The earlier five-fold v3 checkpoint
+uses 47 board planes and 28 features per seat. The
+[v5 input diagram](../../../docs/fairness-model.md#v5-engineered-inputs) and
+[architecture diagram](../../../docs/fairness-model.md#v5-cnn-architecture)
+show how the current inputs enter the CNN. For inference, always read the
+schema and model configuration from the checkpoint.
 
 ```python
 import torch
 from polytopia_fairness.ml import PolytopiaFairnessCNN
 from polytopia_fairness.ml.data import encode_observable
 
-checkpoint = torch.load("results/model.pt", map_location="cpu", weights_only=True)
+checkpoint = torch.load("results/cnn-hybrid-v5/model.pt", map_location="cpu", weights_only=True)
 board, players, mover = encode_observable(
     "runs/pilot-001/maps/<map-id>/observable.npz",
     checkpoint["report"]["game_config"]["board_size"],
@@ -147,6 +151,22 @@ encoding under `data/feature-cache/bardur-observable-v4/`.
 `bardur-observable-v5` keeps v4's 49 board planes and extends each seat vector
 from 37 to 68 features. It uses the multinomial baseline's layout metrics on
 the terrain, structures, resources, and capitals in the observable snapshot.
+`include_multinomial=True` in `engineer_features` automatically enables the v3
+expansion and v4 opening features. No fitted logistic checkpoint is needed.
+
+The first 37 entries keep their v4 order. The appended entries follow
+`MULTINOMIAL_SCALAR_NAMES`: the 29 `SEAT_FEATURE_NAMES` from `model.py`, prefixed
+with `multinomial_`, followed by opponent proximity and the access interaction.
+Indices below are zero-based within each seat's vector.
+
+| Indices | Added features in order |
+| --- | --- |
+| 37–42 | `starting_resource_population`, `resources_within_2`, `nearest_village_distance`, `villages_within_2`, `villages_within_4`, `village_access_value` |
+| 43–49 | `nearest_ruin_distance`, `ruins_within_4`, `ruin_access`, `reachable_start_land`, `water_within_2`, `mountains_within_2`, `forests_within_2` |
+| 50–59 | `animal`, `fish`, `metal`, `fruit`, `starfish` counts, each with `_within_2` then `_within_4` |
+| 60–65 | `path_territory_score`, `path_territory_tiles`, `path_territory_villages`, `path_territory_ruins`, `path_territory_resource_population`, `mean_village_path_cost` |
+| 66 | `opponent_proximity` |
+| 67 | `village_access_x_opponent_proximity` |
 
 - Weighted territory score, tile, village, ruin and resource-population shares,
   and mean weighted path cost to village tiles. The baseline's path costs
@@ -159,9 +179,13 @@ the terrain, structures, resources, and capitals in the observable snapshot.
   proximity. Subtracting the two raw products recovers the multinomial
   interaction. Capital separation is already in the v4 inputs.
 
-The counts, path costs, and other nonnegative metrics use `log1p` scaling.
-Opponent proximity is already bounded and enters directly. `scalars_raw`
-retains the original values. V5 uses its own cache directory.
+The 31 appended values use `log1p` scaling except opponent proximity, which
+enters directly as `1 / (1 + capital_separation)`. The access interaction is
+`log1p(village_access_value * opponent_proximity)`. These transforms are separate
+from the existing v2–v4 normalizers; the first 37 entries keep their scaling.
+`scalars_raw` retains the original engineered values (53 scalars per seat in
+v5). V5 caches the complete encoding under
+`data/feature-cache/bardur-observable-v5/<observable-sha256>.npz`.
 
 ## Missing values and normalization
 
@@ -171,7 +195,8 @@ retains the original values. V5 uses its own cache directory.
   are divided by board side minus one. Long winding paths may exceed 1.
 * Village/resource counts and upgrade cost are divided by 10; reachable fraction,
   binary flags, and expansion advantage are unchanged. These are fixed proposed
-  normalizers, not fitted statistics or upper bounds.
+  normalizers, not fitted statistics or upper bounds. The appended v5 metrics
+  use the transforms in the preceding section instead.
 * `spatial_raw` and `scalars_raw` preserve natural units and the missing sentinel.
 * Use reachability masks with distance planes to disambiguate missing values.
 

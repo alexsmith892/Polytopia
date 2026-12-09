@@ -2,7 +2,9 @@
 
 This module predicts three outcomes for a two-seat initial position. It is an
 optional PyTorch component for the frozen simulator and playing policy. The
-default architecture is the proposed hybrid CNN.
+latest feature schema is `bardur-observable-v5`, with 49 board planes and 68
+features per seat. Select it with `--multinomial-features`; the trainer's default
+schema remains v2. The architecture options below are selected separately.
 
 ## Train on existing matches
 
@@ -10,7 +12,10 @@ From a bootstrapped checkout, run:
 
 ```sh
 uv run --locked --with torch --with matplotlib polytopia-fairness train \
-  --db data/fairness.sqlite3
+  --db data/datasets/fairness.sqlite3 --multinomial-features \
+  --augment --average-orientations --conv-channels 16 32 64 64 \
+  --factorized-outcomes --seat-symmetry --village-pooling \
+  --out results/cnn-hybrid-v5
 ```
 
 In a standalone NumPy, PyTorch, and Matplotlib environment, use
@@ -31,8 +36,19 @@ family, it fits for the requested epochs without validation. With two families,
 it uses two validation folds and has no separate test holdout. Pass `--device
 cuda` to use a CUDA-enabled PyTorch environment.
 
-The trainer uses `bardur-observable-v2`, combining 27 raw planes and 17 engineered
-planes with 24 features per seat. It saves each encoded map to
+The example selects v5, combining 27 raw planes and 22 engineered planes with
+68 features per seat. Feature flags are mutually exclusive; each newer schema
+includes the earlier schema's inputs:
+
+| Schema | Training flag | Board planes | Features per seat |
+| --- | --- | ---: | ---: |
+| `bardur-observable-v1` | Raw-only encoder; earlier checkpoints | 27 | 15 |
+| `bardur-observable-v2` | Default (no feature flag) | 44 | 24 |
+| `bardur-observable-v3` | `--expansion-features` | 47 | 28 |
+| `bardur-observable-v4` | `--opening-features` | 49 | 37 |
+| `bardur-observable-v5` | `--multinomial-features` | 49 | 68 |
+
+The trainer saves each encoded map to
 `data/feature-cache/<feature-schema>/<observable-sha256>.npz` and reuses the
 tensors on later runs. Each load verifies the source snapshot against the SQLite
 artifact checksum. Missing or invalid cache files are rebuilt. The
@@ -88,7 +104,39 @@ Pass `checkpoint["feature_schema"]` to `encode_observable` to reproduce the inpu
 encoding for that checkpoint. Pass the `observable.npz` path to reuse the cache.
 The encoder also supports raw-only v1 checkpoints.
 
-## Five-fold results
+## V5 features and model options
+
+V5 keeps v4's opening estimates and adds 31 scalars per seat from the multinomial
+logistic baseline. The shared player encoder receives 68 features per seat;
+the board input remains 49 planes. The additions include weighted territory
+and shares, distance-decayed village and ruin access, local resource and terrain
+counts, and opponent proximity interactions. These are computed from the initial
+observable snapshot; a fitted logistic model is not required.
+See the [v5 feature definitions](../src/polytopia_fairness/ml/engineered-features.md#multinomial-features-in-v5)
+for their order and scaling.
+
+`--seat-symmetry` takes half the difference of the original and seat-relabeled
+decisive logits and averages their draw logits. Relabeling the board, players,
+mover, and Elo swaps win probabilities while preserving draw probability at
+evaluation. This relabeling does not simulate a change in the actual first mover.
+
+`--village-pooling` summarizes CNN tile embeddings and counts for neutral
+villages closer to each seat and for contested villages, alongside the board
+embedding. It supports v3, v4, and v5. In the example above, the board embedding
+uses adaptive 4-by-4 pooling. `--capital-pooling` instead combines a global mean
+with the two capital embeddings and can also be combined with village pooling.
+
+`--game-length-auxiliary` optionally predicts whether a game reaches at least
+half its configured round cap (50 rounds for the 100-round pilot). Its binary
+log loss enters training with weight `0.25` and appears separately in the loss
+CSV. Inference still uses only starting inputs, and epoch selection uses outcome
+log loss. Reports include draw Brier score, average precision, mean predicted
+draw probability, and observed draw rate.
+
+The results below describe earlier v3 and v4 runs. They do not establish v5
+performance; evaluate a new v5 run using its own saved metrics and split.
+
+## Historical v3 five-fold results
 
 The half-width v3 CNN used channels `16, 32, 64, 64`, expansion features,
 eight-orientation training and evaluation, and a separate draw logit. Five
@@ -139,53 +187,12 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
   --factorized-outcomes --out results/cnn-expansion-v3-half-5fold-repeat
 ```
 
-## Opening features and CNN variants
+## Historical v4 opening-feature verification
 
 The v4 model adds opening-route estimates for village captures and ruin
 exploration, capital upgrade timing, and land access between capitals. It keeps
 all v3 inputs and stores the resulting 49 planes and 37 features per seat in the
 same versioned per-map cache. [Feature definitions](../src/polytopia_fairness/ml/engineered-features.md#opening-features-in-v4)
-
-```mermaid
-flowchart LR
-    B["v4 pre-action board planes"] --> S["Original and seat-swapped inputs"]
-    P["Player features and first mover"] --> S
-    S --> C["Shared CNN"]
-    C --> G["Global board pooling"]
-    C --> V["Village pooling<br/>Seat 1, seat 2, contested"]
-    G --> H["Shared outcome head"]
-    V --> H
-    S --> E["Shared player encoder and mover"]
-    E --> H
-    H --> D["Win odds swap with seats<br/>Draw probability stays fixed"]
-    H --> A["Auxiliary game-length logit<br/>Training only"]
-```
-
-`--seat-symmetry` takes half the difference of the two decisive logits and
-averages the draw logits. Relabeling the board, players, mover, and Elo swaps win
-probabilities. `--village-pooling` summarizes CNN tile embeddings and counts for
-neutral villages closer to each seat and for contested villages, alongside the
-global board embedding. It works with the v3 or v4 schema.
-
-`--multinomial-features` selects `bardur-observable-v5`, which adds 31 scalars
-per seat from the logistic baseline to v4. The shared player encoder receives
-68 features per seat, and the board input remains 49 planes. The additions
-include weighted territory and shares, distance-decayed village and ruin access,
-local resource and terrain counts, and opponent proximity interactions.
-[V5 feature definitions](../src/polytopia_fairness/ml/engineered-features.md#multinomial-features-in-v5)
-
-```bash
-uv run --locked --with torch --with matplotlib polytopia-fairness train \
-  --multinomial-features --seat-symmetry --village-pooling --factorized-outcomes \
-  --out results/cnn-hybrid-v5
-```
-
-`--game-length-auxiliary` uses verified game records to learn a second binary
-target, reaching at least half the configured round cap. Its log loss enters
-training with weight `0.25` and appears separately in the loss CSV. Inference
-still uses only starting inputs. Epoch selection uses the usual outcome log
-loss. Reports include draw Brier score, average precision, mean predicted draw
-probability, and observed draw rate.
 
 ```sh
 uv run --locked --with torch --with matplotlib polytopia-fairness train \
@@ -277,15 +284,16 @@ The optional tests skip when PyTorch is unavailable.
 
 ## Tensor interface
 
-The shapes below apply to the selected five-fold v3 checkpoint on 14×14 maps.
+The shapes below apply to v5 on 14×14 maps. Read the schema and model
+configuration from a saved checkpoint when loading an earlier model.
 
 | Argument | Shape | Meaning |
 | --- | --- | --- |
-| board | B,47,14,14 | Raw and engineered spatial planes in checkpoint order |
-| player_features | B,2,28 | Starting tech, economy, and engineered features for each physical seat |
+| board | B,49,14,14 | 27 raw and 22 engineered spatial planes in checkpoint order |
+| player_features | B,2,68 | Starting tech, economy, opening, and multinomial features for each physical seat |
 | elo | B,2 | Pre-match Elo ratings; equal ratings for identical bots |
 | first_mover | B,1 | +1 if physical seat 1 starts; -1 if seat 2 starts |
-| returned scores | B,3 | Log probabilities for seat_1_win, seat_2_win, and draw |
+| returned scores | B,3 | Log probabilities with the factorized head; logits with the centered head, in seat_1_win, seat_2_win, draw order |
 
 All inputs must be on the same device. The board dtype should match the model
 (e.g. float32). Each batch must have a common spatial size; adaptive pooling
@@ -293,11 +301,11 @@ supports different sizes across batches. The first 15 player features follow
 `PLAYER_FEATURES` in this order (climbing, organization,
 hunting, riding, fishing, archery, smithery, farming, philosophy, strategy,
 roads), then stars/10, capital_level/5, capital_population/10, and income/10.
-The remaining 13 features are the nine original engineered scalars and the
-four v3 village expansion scalars. The default v2 training schema uses 44
-board channels and 24 features per seat.
+The remaining 53 features are nine original engineered scalars, four v3 village
+expansion scalars, nine v4 opening scalars, and 31 v5 multinomial scalars. The
+schema table above gives the dimensions for earlier checkpoints.
 
-## Engineered inputs for the selected model
+## V5 engineered inputs
 
 ```mermaid
 flowchart TD
@@ -307,40 +315,59 @@ flowchart TD
     S --> U["Direct population actions<br/>Starting tech, resource tiles, and ownership"]
     S --> T["15 starting features per seat<br/>11 tech flags, stars, capital level,<br/>population, and income"]
     G --> M["17 original engineered planes<br/>Capital, village, and ruin distances<br/>Reachability, arrival advantage, and valid tiles"]
-    G --> V["3 v3 engineered planes<br/>Village population potential for both seats<br/>and contested villages"]
+    G --> V["3 expansion planes<br/>Village population potential for both seats<br/>and contested villages"]
     U --> V
+    G --> A["2 opening planes<br/>Objective completion turns for each seat"]
     G --> F["9 original engineered features per seat<br/>Village access, reachable land, capital<br/>resources, upgrade cost, and capital separation"]
     U --> F
-    G --> E["4 v3 engineered features per seat<br/>Nearby clear and contested village counts,<br/>travel to a productive village, best nearby yield"]
+    G --> E["4 expansion features per seat<br/>Clear and contested villages,<br/>travel to productive villages, best nearby yield"]
     V --> E
-    R --> B["Board tensor<br/>47 × 14 × 14"]
+    G --> O["9 opening features per seat<br/>Village and ruin routes, upgrade timing,<br/>capital access and bottlenecks"]
+    U --> O
+    S --> L["31 multinomial features per seat<br/>Weighted territory, village and ruin access,<br/>resources, terrain, and proximity interactions"]
+    R --> B["Board tensor<br/>49 × 14 × 14"]
     M --> B
     V --> B
-    T --> P["Player tensor<br/>2 seats × 28 features"]
+    A --> B
+    T --> P["Player tensor<br/>2 seats × 68 features"]
     F --> P
     E --> P
-    S --> O["First mover<br/>+1 for seat 1, −1 for seat 2"]
+    O --> P
+    L --> P
+    S --> Q["First mover<br/>+1 for seat 1, −1 for seat 2"]
 ```
 
 Distances and reachability come from the pre-action snapshot. The village
 population planes estimate direct resource potential adjacent to each
-neutral village. The [feature definitions](../src/polytopia_fairness/ml/engineered-features.md)
-give the scaling, missing-value conventions, and movement assumptions.
+neutral village. The opening planes add completion timing, and the multinomial
+metrics enter only the player vectors. The
+[feature definitions](../src/polytopia_fairness/ml/engineered-features.md)
+give the ordering, scaling, missing-value conventions, and movement assumptions.
 
-## Selected CNN architecture
+## V5 CNN architecture
+
+This diagram follows the training command above, including its explicit
+half-width channels, village pooling, seat symmetry, and factorized outcomes.
+The default convolution widths without `--conv-channels` are `32, 64, 128, 128`.
 
 ```mermaid
 flowchart TD
-    B["47 board planes<br/>27 raw + 20 engineered"] --> V["Four rotations and their reflections"]
-    V --> C["Same CNN for each orientation<br/>Channels 47 → 16 → 32 → 64 → 64<br/>Kernels 5, 3, 3, 3 · dilations 1, 1, 2, 2"]
+    B["49 board planes<br/>27 raw + 22 engineered"] --> V["Four rotations and their reflections"]
+    V --> S["Original and seat-relabeled inputs<br/>Swap seat planes and players,<br/>negate signed planes and first mover"]
+    P["68 features per seat<br/>15 starting + 53 engineered"] --> S
+    O["First mover ±1"] --> S
+    S --> C["Shared CNN<br/>Channels 49 → 16 → 32 → 64 → 64<br/>Kernels 5, 3, 3, 3 · dilations 1, 1, 2, 2"]
     C --> M["Adaptive average pool to 4 × 4<br/>Flatten and project 1,024 → 128"]
-    P["28 features per seat<br/>15 starting + 13 engineered"] --> E["Shared seat MLP 28 → 32 → 16<br/>Two ordered seat embeddings"]
-    M --> F["Concatenate 128 + 32 + 1 = 161 features"]
+    C --> N["Village means and log1p counts<br/>Three groups × 65 values<br/>Project 195 → 32"]
+    S --> E["Shared seat MLP 68 → 32 → 16<br/>Two ordered seat embeddings"]
+    M --> F["Concatenate 128 + 32 + 32 + 1 = 193 features"]
+    N --> F
     E --> F
-    O["First mover ±1"] --> F
-    F --> H["Prediction MLP 161 → 64 → 32 → 2"]
-    H --> D["Draw probability<br/>p_draw = sigmoid(d)"]
-    H --> W["Seat 1 given a decisive result<br/>p_decisive = sigmoid(a + skill)"]
+    S --> F
+    F --> H["Shared prediction MLP 193 → 64 → 32 → 2"]
+    H --> Y["Combine paired scores<br/>Half-difference of advantage logits<br/>Mean of draw logits"]
+    Y --> D["Draw probability<br/>p_draw = sigmoid(d)"]
+    Y --> W["Seat 1 given a decisive result<br/>p_decisive = sigmoid(a + skill)"]
     R["Elo difference<br/>Skill is zero for equal Elo"] --> W
     D --> Q["Per-view probabilities<br/>Seat 1 win, seat 2 win, draw"]
     W --> Q
@@ -355,7 +382,15 @@ each view returns probabilities `(1 - p_draw) * p_decisive`,
 difference affects the decisive win split. Seat features, first mover, and Elo
 stay fixed across orientations. Training treats the eight orientations as
 separate augmented examples. Validation and inference average their
-probabilities.
+probabilities. Village pooling groups neutral villages by seat-1 advantage,
+seat-2 advantage, and contested status, concatenating each group's mean tile
+embedding with its `log1p` count before projection. Empty groups contribute
+zeros. Seat symmetry runs the same encoders and head on both seat labelings,
+then combines their scores before the outcome probabilities are computed.
+
+Adding `--game-length-auxiliary` gives the prediction head a third output during
+training. Its paired scores are averaged like the draw score. The public
+inference methods still return the three outcome probabilities or scores.
 
 Checkpoints with the default centered head use the three logits
 `[(a + skill) / 2, -(a + skill) / 2, d]`. Their softmax lets the Elo difference
@@ -365,18 +400,29 @@ position, tribe, and turn order.
 ```python
 import torch
 from polytopia_fairness.ml import PolytopiaFairnessCNN, signed_imbalance
+from polytopia_fairness.ml.data import (
+    FEATURE_NAMES, MULTINOMIAL_FEATURE_SCHEMA, seat_swap_channels,
+)
 
 # Example tensors. Use encode_observable for initial-state data.
+channels, player_names = FEATURE_NAMES[MULTINOMIAL_FEATURE_SCHEMA]
+permutation, signed_channels = seat_swap_channels(channels)
 inputs = {
-    "map_channels": 47,
-    "player_dim": 28,
+    "map_channels": len(channels),  # 49
+    "player_dim": len(player_names),  # 68
     "conv_channels": (16, 32, 64, 64),
     "factorized_outcomes": True,
     "average_orientations": True,
+    "seat_permutation": permutation,
+    "seat_signed_channels": signed_channels,
+    "village_pool_channels": tuple(channels.index(name) for name in (
+        "tiles.structure=1", "tiles.capital=1", "tiles.capital=2",
+        "expansion_advantage", "contested_village",
+    )),
 }
 model = PolytopiaFairnessCNN(**inputs)
-board = torch.randn(4, 47, 14, 14)
-players = torch.zeros(4, 2, 28)
+board = torch.zeros(4, 49, 14, 14)
+players = torch.zeros(4, 2, 68)
 elo = torch.tensor([[1600, 1700]] * 4)
 first_mover = torch.ones(4, 1)
 labels = torch.tensor([0, 1, 2, 0])
@@ -416,9 +462,10 @@ _dict_ for reproducible checkpoints.
 - The encoder maps engine mover seats 1 and 2 to `+1` and `-1` and keeps physical
   seat order in the board, player features, and outcomes. It uses the pinned
   rule table's technology IDs and the two generated Bardur capitals for income.
-- Shared player weights do not guarantee seat-swap equivariance. Use consistent
-  player-label augmentation, including board channels, ratings, turn order and
-  outcome labels; consider explicit equivariance in a later model.
+- Shared player weights alone do not guarantee seat-swap equivariance.
+  `--seat-symmetry` explicitly enforces it during evaluation by combining both
+  seat labelings. When relabeling inputs, swap board channels, player features,
+  ratings and win labels, and negate signed board channels and the first mover.
 - Bot draws at the round cap and human draws may be different endpoints. Equal
   Elo inference is conditional on the training population and assumptions of
   the additive skill model. The handoff's results measure hero self-play on
