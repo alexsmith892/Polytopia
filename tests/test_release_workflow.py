@@ -1,10 +1,12 @@
 """Regression checks for the shipped scorer and fixed-budget fairness decision."""
 
+import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from polytopia_fairness.find import confirmation
+from polytopia_fairness.find import confirmation, find_maps
 from polytopia_fairness.ml.predict import FairnessPredictor
 
 
@@ -29,3 +31,19 @@ def test_confirmation_distinguishes_uncertainty_and_stalemates():
     draws = confirmation({"draw": 30}, 0.25)
     assert draws["status"] == "outside_fairness_rule"
     assert draws["decisive_player_1_interval_95"] is None
+
+
+@pytest.mark.integration
+def test_generated_board_has_a_replay_verified_receipt(tmp_path):
+    pytest.importorskip("polytopia_engine_rs")
+    pytest.importorskip("polytopia_bot")
+    out = tmp_path / "search"
+    result = find_maps(out, maps=3, shortlist=1, games=2, start_map_seed=2000258, batch_size=2)
+    (row,) = result["candidates"]
+    assert row["simulation"]["games"] == result["replay_verified_games"] == 2
+    assert row["simulation"]["status"] in {"needs_more_games", "outside_fairness_rule"}
+    assert (out / row["board"] / "initial-state.npz").is_file()
+    assert (out / row["board"] / "board.svg").is_file()
+    verification = json.loads((out / "verification.json").read_text(encoding="utf-8"))
+    assert verification["games"] == 2
+    assert verification["actions_replayed"] > 0

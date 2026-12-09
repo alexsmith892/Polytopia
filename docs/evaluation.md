@@ -27,7 +27,9 @@ rates. There were 344 candidates in the 45–55% band, of which 342 had at
 least one decisive game and 37 had an observed rate in the 40–60% band.
 The estimated 14.7 versus 9.3 batches per observed-balanced board assumes
 equal-cost batches. The current finder uses the release blend and reports
-each board's actual new simulation evidence.
+each board's actual new simulation evidence. The ten slide examples'
+seeds, layout identities, and outcome counts are in the
+[slide map index](../experiments/map-screening/slide-example-maps.csv).
 
 ## Files
 
