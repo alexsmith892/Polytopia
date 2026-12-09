@@ -6,3 +6,5 @@
 *.lock text eol=lf
 *.md text eol=lf
 *.npz binary
+*.pt binary
+*.zip binary

@@ -31,16 +31,21 @@ def prepare_session(board: Path, storage: Path, seat: int):
         raise ValueError("Plato checkpoint checksum mismatch")
     studio = Studio(storage, checkpoint, name="Plato", short="Plato")
     studio.warmup_job = None
-    response = studio.create({
-        "mode": "play", "seat": seat, "seed": metadata["generator_seed"], "search": False,
-    })
+    response = studio.create(
+        {
+            "mode": "play",
+            "seat": seat,
+            "seed": metadata["generator_seed"],
+            "search": False,
+        }
+    )
     game = studio.games[response["game_id"]]
     env = game["env"]
     env.load(first(dict_to_state(initial)))
     if array_digest(env.games.batch.export()) != array_digest(initial):
         raise ValueError("Studio did not restore the exported board exactly")
     env.memory = PublicMemory()
-    game["title"] = f"Bardur Lakes Â· seed {metadata['generator_seed']} Â· You vs Plato"
+    game["title"] = f"Bardur Lakes · seed {metadata['generator_seed']} · You vs Plato"
     game["frames"] = [studio.frame(game)]
     studio.persist(game)
     return studio, game

@@ -83,11 +83,19 @@ def logistic_designs(archive, feature_names):
     baseline_features = np.asarray(archive["logistic_features"], dtype=np.float64)
     if baseline_features.ndim != 2 or baseline_features.shape[1] != len(names):
         raise ValueError("Prepared logistic features and names do not match")
-    baseline_signs = np.array([
-        -1 if name.endswith("_seat1_minus_seat2") or name in {
-            "village_access_difference_x_opponent_proximity", "first_mover",
-        } else 1 for name in names
-    ])
+    baseline_signs = np.array(
+        [
+            -1
+            if name.endswith("_seat1_minus_seat2")
+            or name
+            in {
+                "village_access_difference_x_opponent_proximity",
+                "first_mover",
+            }
+            else 1
+            for name in names
+        ]
+    )
     baseline = LogisticDesign(baseline_features, names, baseline_signs)
 
     differences, totals = {}, {}
@@ -102,16 +110,22 @@ def logistic_designs(archive, feature_names):
 
     proximity = baseline_features[:, names.index("opponent_proximity")]
     mover = baseline_features[:, names.index("first_mover")]
-    extra.update({
-        "first_mover_x_opponent_proximity": mover * proximity,
-        "first_mover_x_contested_villages": mover * totals["discounted_contested_villages"],
-        "discounted_closer_villages_x_opponent_proximity": (
-            differences["discounted_closer_villages"] * proximity
-        ),
-    })
+    extra.update(
+        {
+            "first_mover_x_opponent_proximity": mover * proximity,
+            "first_mover_x_contested_villages": mover * totals["discounted_contested_villages"],
+            "discounted_closer_villages_x_opponent_proximity": (
+                differences["discounted_closer_villages"] * proximity
+            ),
+        }
+    )
     extra_signs.extend([-1, -1, -1])
-    for name in ("discounted_villages", "discounted_closer_villages",
-                 "discounted_village_population", "start_first_capital_upgrade_cost"):
+    for name in (
+        "discounted_villages",
+        "discounted_closer_villages",
+        "discounted_village_population",
+        "start_first_capital_upgrade_cost",
+    ):
         extra[f"absolute_{name}_gap"] = np.abs(differences[name])
         extra_signs.append(1)
 
@@ -177,9 +191,13 @@ def _predict_factorized(model, features, signs):
     decisive_logit = standardized[:, signs < 0] @ model["decisive"]
     draw_logit = standardized[:, signs > 0] @ model["draw"][:-1] + model["draw"][-1]
     decisive, draw = expit(-draw_logit), expit(draw_logit)
-    return np.column_stack((
-        decisive * expit(decisive_logit), decisive * expit(-decisive_logit), draw,
-    ))
+    return np.column_stack(
+        (
+            decisive * expit(decisive_logit),
+            decisive * expit(-decisive_logit),
+            draw,
+        )
+    )
 
 
 def _followon_links(villages, passable, *, horizon=4):
@@ -199,7 +217,7 @@ def _followon_links(villages, passable, *, horizon=4):
     weights = np.zeros(land.shape[:2], dtype=np.float32)
     steps_to_first = np.full_like(weights, np.inf)
     for step in range(1, horizon + 1):
-        # The 3Ãƒâ€”3 filter is one compass step, including diagonals. Map and seat axes stay fixed.
+        # The 3×3 filter is one compass step, including diagonals. Map and seat axes stay fixed.
         adjacent = maximum_filter(frontier, size=(1, 1, 3, 3), mode="constant")
         frontier = adjacent & land & ~visited
         visited |= frontier
@@ -223,9 +241,7 @@ def _chain_features(archive):
     villages = (planes("tiles.structure=1") > 0) & ~planes(
         "tiles.capital=1", "tiles.capital=2", "tiles.owner=1", "tiles.owner=2"
     ).any(axis=1, keepdims=True)
-    lowland = planes(f"tiles.terrain={FIELD}", f"tiles.terrain={FOREST}").any(
-        axis=1, keepdims=True
-    )
+    lowland = planes(f"tiles.terrain={FIELD}", f"tiles.terrain={FOREST}").any(axis=1, keepdims=True)
     climbing = archive["players"][:, :, player_names.index("climbing")] > 0
     mountains = planes(f"tiles.terrain={MOUNTAIN}") > 0
     passable = lowland | (mountains & climbing[..., None, None])

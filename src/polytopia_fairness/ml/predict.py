@@ -70,14 +70,16 @@ class FairnessPredictor:
         if tuple(design.feature_names) != tuple(self.logistic["features"]):
             raise ValueError("The logistic weights and the installed encoder use different inputs")
         logistic = design.predict_rows(self.logistic["fit"], np.arange(len(boards)))
-        cnn = np.concatenate([
-            self.cnn.predict_fairness(
-                torch.as_tensor(boards[i:i + 32], dtype=torch.float32),
-                torch.as_tensor(players[i:i + 32], dtype=torch.float32),
-                torch.as_tensor(movers[i:i + 32], dtype=torch.float32).reshape(-1, 1),
-            ).numpy()
-            for i in range(0, len(boards), 32)
-        ]).astype(np.float64)
+        cnn = np.concatenate(
+            [
+                self.cnn.predict_fairness(
+                    torch.as_tensor(boards[i : i + 32], dtype=torch.float32),
+                    torch.as_tensor(players[i : i + 32], dtype=torch.float32),
+                    torch.as_tensor(movers[i : i + 32], dtype=torch.float32).reshape(-1, 1),
+                ).numpy()
+                for i in range(0, len(boards), 32)
+            ]
+        ).astype(np.float64)
         blend = self.cnn_weight * cnn + (1 - self.cnn_weight) * logistic
         return {"cnn": cnn, "logistic": logistic, "blend": blend}
 
@@ -99,7 +101,10 @@ class FairnessPredictor:
             )
             features, names = extract_features(dict(layout))
         probabilities = self.predict_arrays(
-            board[None], players[None], np.array([mover]), np.append(features, mover)[None],
+            board[None],
+            players[None],
+            np.array([mover]),
+            np.append(features, mover)[None],
             (*names, "first_mover"),
         )
         blend = probabilities["blend"][0]

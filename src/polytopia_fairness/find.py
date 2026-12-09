@@ -8,14 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import numpy as np
-
 from .batch import BatchedSimulator
-from .cli import _seeds
 from .config import PLATO, PLATO_SHA256, load_config
 from .ml.predict import DEFAULT_MODELS, FairnessPredictor
 from .preview import write_preview
-from .simulation import Simulator
+from .simulation import Simulator, _seeds
 from .storage import json_digest, load_state, write_json
 from .verify import verify
 
@@ -47,7 +44,8 @@ def confirmation(counts, max_draw_rate: float) -> dict:
         ):
             status = "outside_fairness_rule"
         elif (
-            balance and FAIR_BAND[0] <= balance[0] <= balance[1] <= FAIR_BAND[1]
+            balance
+            and FAIR_BAND[0] <= balance[0] <= balance[1] <= FAIR_BAND[1]
             and draw_interval[1] <= max_draw_rate
         ):
             status = "confirmed"
@@ -73,8 +71,11 @@ def _simulate(simulator, output, candidates, games, batch_size, seed, journal):
     outcomes = {}
     for i, candidate in enumerate(candidates, start=1):
         map_id = candidate["ordered_map_id"]
-        print(f"Playing {games} games on board {i}/{len(candidates)} "
-              f"(seed {candidate['generator_seed']})", flush=True)
+        print(
+            f"Playing {games} games on board {i}/{len(candidates)} "
+            f"(seed {candidate['generator_seed']})",
+            flush=True,
+        )
         initial = load_state(output / "maps" / map_id / "initial-state.npz")
         counts = Counter()
         for offset in range(0, games, batch_size):
@@ -98,7 +99,9 @@ def _simulate(simulator, output, candidates, games, batch_size, seed, journal):
             for job, trace, result in zip(jobs, traces, results, strict=True):
                 counts[result["outcome"]] += 1
                 row = dict(job, **{k: v for k, v in result.items() if k != "policy_seeds"})
-                row.update(status="completed", attempt=1, trace_path=trace.relative_to(output).as_posix())
+                row.update(
+                    status="completed", attempt=1, trace_path=trace.relative_to(output).as_posix()
+                )
                 journal.write(json.dumps(row, allow_nan=False) + "\n")
             journal.flush()
         outcomes[map_id] = counts
@@ -113,7 +116,7 @@ def find_maps(
     shortlist: int = 2,
     games: int = 0,
     seed: int = 20261209,
-    start_map_seed: int = 3000000,
+    start_map_seed: int = 100_000_000,
     batch_size: int = 4,
     max_draw_rate: float = 0.25,
 ) -> dict:
@@ -158,7 +161,11 @@ def find_maps(
                 row = {**info, **score}
                 row.pop("state_path")
                 screened.append(row)
-                if q is not None and SCREEN_BAND[0] <= q <= SCREEN_BAND[1] and pdraw <= max_draw_rate:
+                if (
+                    q is not None
+                    and SCREEN_BAND[0] <= q <= SCREEN_BAND[1]
+                    and pdraw <= max_draw_rate
+                ):
                     selected.append(row)
             selected = sorted(selected, key=_rank)[:shortlist]
             for row in selected:
@@ -166,10 +173,10 @@ def find_maps(
                 shutil.move(staging / row["ordered_map_id"], board)
                 metadata_path = board / "metadata.json"
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                metadata["state_path"] = (board / "initial-state.npz").relative_to(output).as_posix()
+                row["board"] = board.relative_to(output).as_posix()
+                metadata["state_path"] = (Path(row["board"]) / "initial-state.npz").as_posix()
                 write_json(metadata_path, metadata)
                 write_preview(board / "layout.npz", board / "board.svg")
-                row["board"] = board.relative_to(output).as_posix()
                 row["simulation"] = confirmation({}, max_draw_rate)
         report = {
             "schema": "polytopia-map-search-v1",
@@ -183,8 +190,9 @@ def find_maps(
         }
         write_json(output / "search.json", report)
         write_json(output / "scores.json", sorted(screened, key=_rank))
-        manifest.update(requested_maps=len(selected),
-                        map_seeds=[row["generator_seed"] for row in selected])
+        manifest.update(
+            requested_maps=len(selected), map_seeds=[row["generator_seed"] for row in selected]
+        )
         if games and selected:
             print(f"Shortlisted {len(selected)} board(s) from {len(screened)} scored", flush=True)
             (output / "traces").mkdir()
@@ -198,8 +206,11 @@ def find_maps(
                 summary={"completed_games": total.total(), "outcomes": dict(total)},
             )
             write_json(manifest_path, manifest)
-            verify(output, expected_games=len(selected) * games,
-                   validated_provenance=simulator.provenance)
+            verify(
+                output,
+                expected_games=len(selected) * games,
+                validated_provenance=simulator.provenance,
+            )
             for row in selected:
                 row["simulation"] = confirmation(outcomes[row["ordered_map_id"]], max_draw_rate)
             report["replay_verified_games"] = len(selected) * games

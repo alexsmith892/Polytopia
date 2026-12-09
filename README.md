@@ -1,6 +1,6 @@
 # Polytopia Map Finder
 
-Find promising starting boards for two players on **14Ã—14 Bardur Lakes** maps.
+Find promising starting boards for two players on **14×14 Bardur Lakes** maps.
 The tool estimates Player 1 win, Player 2 win, and draw probabilities before
 either player moves. It can generate and shortlist fresh boards, playtest the
 shortlist with Plato self-play, and open a saved board in local Studio.
@@ -12,7 +12,7 @@ Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/
 ```sh
 git clone https://github.com/alexsmith892/Polytopia.git
 cd Polytopia
-uv run --locked --extra inference polytopia-fairness score examples/bardur-lakes
+uv run --frozen --extra inference --no-dev polytopia-fairness score examples/bardur-lakes
 ```
 
 The example prints about **46.3% Player 1 win, 44.6% Player 2 win, and 9.2% draw**.
@@ -38,8 +38,9 @@ JAX_PLATFORMS=cpu uv run --locked --extra inference --extra simulation \
   polytopia-fairness find --out runs/my-search --maps 32 --shortlist 2 --games 12
 ```
 
-The first run builds the pinned Rust extension. For an initial screening run,
-omit `--games`. Use a new output directory for each invocation. Every
+The first run builds the pinned Rust extension and JIT-compiles the policy.
+The 12-game example exercises the workflow. Confirmation typically takes about
+100 decisive games or more. For an initial screening run, omit `--games`. Use a new output directory for each invocation. Every
 shortlisted map has a board preview, saved start, and receipt under
 `runs/my-search/maps/`. The `search.json` file lists the exported paths and
 results. A small seed range may contain zero eligible maps. `scores.json` shows
@@ -62,10 +63,10 @@ PowerShell. The pinned simulator also includes a basic web interface.
 
 ## What a result means
 
-- **Candidate** means the blend predicts a 45â€“55% split among decisive games
+- **Candidate** means the blend predicts a 45–55% split among decisive games
   and a draw probability within the selected limit (25% by default).
 - **Confirmed** means fresh Plato games place the entire 95% interval for
-  Player 1's decisive win probability within 40â€“60%, and the upper end of the
+  Player 1's decisive win probability within 40–60%, and the upper end of the
   draw-rate interval is within the draw limit.
 - **Needs more games** means the saved evidence leaves either criterion
   uncertain. A board can also fall **outside the fairness rule**.
@@ -77,7 +78,7 @@ Retail multiplayer import and generalization to human play remain unverified.
 
 ## Reproduce the results
 
-| Model | External log loss â†“ | Game accuracy â†‘ |
+| Model | External log loss ↓ | Game accuracy ↑ |
 | --- | ---: | ---: |
 | CNN | 0.7267 | 69.33% |
 | Logistic regression | 0.7688 | 67.47% |
@@ -87,7 +88,7 @@ The selected fit used 120,000 games from 4,000 layouts. All three models were
 evaluated on the same 9,720 games from 810 separate layouts.
 
 ```sh
-uv run --locked --extra inference python experiments/map-screening/reproduce.py
+uv run --frozen --extra inference --no-dev python experiments/map-screening/reproduce.py
 ```
 
 The [prepared training and evaluation ZIP](experiments/map-screening/plato-training-and-evaluation.zip)

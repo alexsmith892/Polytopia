@@ -97,7 +97,7 @@ when defining training labels.
 
 For the GPU environment, run `bash scripts/bootstrap-gpu.sh`. It creates a
 separate native Linux cache environment. On the tested laptop, CUDA inference
-was much faster than CPU; healthy collection was roughly 750â€“850 games/hour,
+was much faster than CPU; healthy collection was roughly 750–850 games/hour,
 with variation from game lengths and startup. Fresh worker processes avoid the
 observed long-lived CUDA stall. CPU-only use remains supported.
 

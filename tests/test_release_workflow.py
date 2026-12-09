@@ -15,7 +15,8 @@ def test_bundled_models_score_the_example_without_the_engine():
     for model in result["predictions"].values():
         np.testing.assert_allclose(sum(model.values()), 1.0, atol=1e-6)
     np.testing.assert_allclose(
-        list(result["predictions"]["blend"].values()), [0.4625451, 0.4456392, 0.0918157],
+        list(result["predictions"]["blend"].values()),
+        [0.4625451, 0.4456392, 0.0918157],
         atol=2e-6,
     )
 

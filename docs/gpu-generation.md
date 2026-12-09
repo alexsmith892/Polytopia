@@ -19,12 +19,12 @@ fog observations, and no search. No reduced-precision optimization was enabled.
 
 | Batch | Initial CPU | Isolated CPU repeat | GPU |
 | ---: | ---: | ---: | ---: |
-| 1 | 37â€“49 | 51â€“65 | 84â€“94 |
-| 4 | 84â€“99 | â€” | 367â€“411 |
-| 8 | 117â€“124 | â€” | 764â€“794 |
-| 16 | 150â€“156 | â€” | 1,337â€“1,436 |
-| 32 | 164â€“193 | 99â€“143 | 2,733â€“2,935 |
-| 64 | â€” | â€” | 2,265â€“3,648 |
+| 1 | 37–49 | 51–65 | 84–94 |
+| 4 | 84–99 | — | 367–411 |
+| 8 | 117–124 | — | 764–794 |
+| 16 | 150–156 | — | 1,337–1,436 |
+| 32 | 164–193 | 99–143 | 2,733–2,935 |
+| 64 | — | — | 2,265–3,648 |
 
 The initial CPU measurements overlapped package-install I/O and some checks.
 The repeat ran after both generators stopped. Laptop CPU timings varied, but
@@ -86,7 +86,7 @@ the retained, uncommitted attempts from the original stalled process.
 Use `completed-games.jsonl` for the 300 successful game records. The original
 `games.jsonl` retains all 332 attempt records, including 32 failures with no
 label. Initial states, observable features, layouts, ordered spawns, policy
-seeds, and action traces are preserved. Map seeds are 30000â€“30074; the frozen
+seeds, and action traces are preserved. Map seeds are 30000–30074; the frozen
 configuration ID is `9ab89f5a6e93b5ff5ab26fbacb46e33136edf260dc66f6a8a09fc3a5a00425ea`.
 
 The complete audit reconstructed **514,124 actions**, checking every move's
@@ -109,14 +109,14 @@ Raw data stays local and is not backed up by a Git push.
 
 The complete collection window was 41.03 minutes; initial package installation,
 earlier benchmarking, and the subsequent replay audit are outside that window.
-For another batch on this machine, roughly **750â€“850 games/hour during healthy
+For another batch on this machine, roughly **750–850 games/hour during healthy
 collection** is a better planning figure than converting the policy benchmark
 directly to games/hour. Setup and map lengths change the actual total.
 The pre-pause CPU pilot's first 53 games averaged 27.0 seconds each, about
 133 games/hour excluding setup. This is a workload comparison, not a controlled
 CPU/GPU equality-of-trajectory experiment.
 
-Recorded GPU temperature peaked at **60Â°C** and sampled GPU memory peaked at
+Recorded GPU temperature peaked at **60°C** and sampled GPU memory peaked at
 718 MiB during benchmarking/collection. CPU temperature was not measured.
 One cold worker logged a CUDA autotuning timer warning and completed normally;
 its action trace and final state subsequently passed the independent audit.

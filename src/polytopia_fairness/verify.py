@@ -12,7 +12,7 @@ import numpy as np
 
 from .config import Config
 from .replay import inside
-from .simulation import adjudicate, provenance
+from .simulation import _seeds, adjudicate, provenance
 from .storage import (
     array_digest,
     family_id,
@@ -122,8 +122,6 @@ def verify(run: Path, expected_games: int | None = None, *, validated_provenance
         if pair in seen_pairs or not 0 <= pair[1] < manifest["replicates_per_map"]:
             raise ValueError("Duplicate/invalid replicate")
         seen_pairs.add(pair)
-        from .cli import _seeds
-
         expected_seeds = _seeds(manifest["base_policy_seed"], metadata["generator_seed"], pair[1])
         if list(expected_seeds) != row["policy_seeds"]:
             raise ValueError("Policy seed provenance mismatch")

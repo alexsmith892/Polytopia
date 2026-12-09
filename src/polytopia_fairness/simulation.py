@@ -64,6 +64,11 @@ def provenance(config: Config) -> dict:
     }
 
 
+def _seeds(base: int, map_seed: int, replicate: int) -> tuple[int, int]:
+    values = np.random.SeedSequence([base, map_seed, replicate]).generate_state(2)
+    return int(values[0]), int(values[1])
+
+
 def adjudicate(state: dict, cap: int) -> dict:
     """Use terminal state flags, never score-at-cap or a missing/failed trace."""
     terminated, truncated = bool(state["terminated"][0]), bool(state["truncated"][0])

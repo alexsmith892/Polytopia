@@ -8,7 +8,7 @@ decisive games and a separate limit on draws.
 ## Run the recorded comparison
 
 ```sh
-uv run --locked --extra inference python experiments/map-screening/reproduce.py
+uv run --frozen --extra inference --no-dev python experiments/map-screening/reproduce.py
 ```
 
 This scores all 810 external layouts with the released CNN, logistic

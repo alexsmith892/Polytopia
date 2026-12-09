@@ -13,13 +13,8 @@ from pathlib import Path
 import numpy as np
 
 from .config import ROOT, load_config
-from .simulation import Simulator, provenance
+from .simulation import Simulator, _seeds, provenance
 from .storage import json_digest, load_state, write_json
-
-
-def _seeds(base: int, map_seed: int, replicate: int) -> tuple[int, int]:
-    values = np.random.SeedSequence([base, map_seed, replicate]).generate_state(2)
-    return int(values[0]), int(values[1])
 
 
 def run(
@@ -181,7 +176,7 @@ def main():
     find.add_argument("--shortlist", type=int, default=2)
     find.add_argument("--games", type=int, default=0, help="Fresh games per board (default: screen only)")
     find.add_argument("--seed", type=int, default=20261209, help="Base seed for policy sampling")
-    find.add_argument("--start-map-seed", type=int, default=3000000)
+    find.add_argument("--start-map-seed", type=int, default=100_000_000)
     find.add_argument("--batch-size", type=int, default=4)
     find.add_argument("--max-draw-rate", type=float, default=0.25)
     play = commands.add_parser("play", help="Play a saved board against Plato in local Studio")
@@ -291,7 +286,9 @@ def main():
                 )
             except ModuleNotFoundError as error:
                 if error.name == "torch":
-                    raise ValueError("Install the inference extra with uv run --extra inference") from error
+                    raise ValueError(
+                        "Install the inference extra with uv run --frozen --extra inference"
+                    ) from error
                 if error.name in {"jax", "polytopia_bot", "polytopia_engine_rs"}:
                     raise ValueError("Initialize the simulator with git submodule update --init and "
                                      "run with --extra inference --extra simulation") from error

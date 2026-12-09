@@ -46,11 +46,13 @@ def reproduce_shortlist(archive, families, counts):
     with np.load(
         archive.open("reference/20261205/win-only/predictions.npz"), allow_pickle=False
     ) as saved:
-        predicted = dict(zip(
-            np.r_[saved["dev_families"], saved["test_families"]],
-            np.r_[saved["dev_probabilities"], saved["test_probabilities"]],
-            strict=True,
-        ))
+        predicted = dict(
+            zip(
+                np.r_[saved["dev_families"], saved["test_families"]],
+                np.r_[saved["dev_probabilities"], saved["test_probabilities"]],
+                strict=True,
+            )
+        )
         assert len(predicted) == len(families) and set(predicted) == set(families)
         p = np.array([predicted[family] for family in families], dtype=np.float64)
     q = p[:, 0] / p[:, :2].sum(axis=1)
@@ -62,13 +64,15 @@ def reproduce_shortlist(archive, families, counts):
         low, high = (50 - margin) / 100, (50 + margin) / 100
         selected = (low <= q) & (q <= high)
         outcomes = obs[selected & (decisive > 0)]
-        bands.append({
-            "band": [low, high],
-            "candidates": int(selected.sum()),
-            "candidates_with_decisive_games": len(outcomes),
-            "observed_balanced": int((selected & balanced).sum()),
-            "observed_20_point_bins": np.histogram(outcomes, np.linspace(0, 1, 6))[0].tolist(),
-        })
+        bands.append(
+            {
+                "band": [low, high],
+                "candidates": int(selected.sum()),
+                "candidates_with_decisive_games": len(outcomes),
+                "observed_balanced": int((selected & balanced).sum()),
+                "observed_20_point_bins": np.histogram(outcomes, np.linspace(0, 1, 6))[0].tolist(),
+            }
+        )
     bins = np.linspace(0, 1, 11)
     return {
         "maps": len(counts),
@@ -93,10 +97,15 @@ def main():
     with ZipFile(args.archive) as archive:
         with np.load(archive.open("training/labels-120k.npz"), allow_pickle=False) as training:
             families, counts = training["families"], training["counts"]
-        print(json.dumps({
-            "external_comparison": compare_models(FairnessPredictor(), archive, families),
-            "historical_cnn_shortlist": reproduce_shortlist(archive, families, counts),
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "external_comparison": compare_models(FairnessPredictor(), archive, families),
+                    "historical_cnn_shortlist": reproduce_shortlist(archive, families, counts),
+                },
+                indent=2,
+            )
+        )
 
 
 if __name__ == "__main__":
