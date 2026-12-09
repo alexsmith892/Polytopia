@@ -1,4 +1,4 @@
-"""Local commands for simulation, replay, and fairness model training."""
+"""Find and evaluate starting boards for 14 by 14 Bardur Lakes matches."""
 
 import argparse
 import json
@@ -169,6 +169,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "configs/pilot.toml")
     commands = parser.add_subparsers(dest="command", required=True)
+    score = commands.add_parser("score", help="Score a saved Bardur Lakes starting board")
+    score.add_argument("board", type=Path, help="Directory containing layout.npz and observable.npz")
+    score.add_argument("--models", type=Path, default=ROOT / "models")
+    score.add_argument("--preview", type=Path, help="Write a standalone board SVG")
+    score.add_argument("--json", action="store_true", help="Show all three model predictions as JSON")
+    find = commands.add_parser("find", help="Find promising boards and optionally simulate them")
+    find.add_argument("--out", type=Path, required=True, help="New directory for boards and receipts")
+    find.add_argument("--models", type=Path, default=ROOT / "models")
+    find.add_argument("--maps", type=int, default=32, help="Number of map seeds to screen")
+    find.add_argument("--shortlist", type=int, default=2)
+    find.add_argument("--games", type=int, default=0, help="Fresh games per board (default: screen only)")
+    find.add_argument("--seed", type=int, default=20261209, help="Base seed for policy sampling")
+    find.add_argument("--start-map-seed", type=int, default=3000000)
+    find.add_argument("--batch-size", type=int, default=4)
+    find.add_argument("--max-draw-rate", type=float, default=0.25)
+    play = commands.add_parser("play", help="Play a saved board against Plato in local Studio")
+    play.add_argument("board", type=Path)
+    play.add_argument("--storage", type=Path, default=ROOT / "runs/studio-play")
+    play.add_argument("--seat", type=int, choices=(1, 2), default=1)
+    play.add_argument("--port", type=int, default=8765)
     commands.add_parser("doctor", help="Verify pinned code, checkpoint, and engine import")
     replay = commands.add_parser("replay", help="Verify and watch a saved game in Replay Studio")
     replay.add_argument(
@@ -239,6 +259,64 @@ def main():
         command.add_argument("--round-cap", type=int, help="Override cap for short diagnostics")
     args = parser.parse_args()
     try:
+        if args.command in {"score", "find"}:
+            try:
+                import torch
+
+                from .ml.predict import FairnessPredictor
+
+                torch.set_num_threads(min(4, torch.get_num_threads()))
+                if args.command == "score":
+                    result = FairnessPredictor(args.models).score(args.board)
+                    if args.preview:
+                        from .preview import write_preview
+
+                        write_preview(args.board / "layout.npz", args.preview)
+                    if args.json:
+                        print(json.dumps(result, indent=2))
+                    else:
+                        blend = result["predictions"]["blend"]
+                        print(f"Player 1 win: {blend['seat_1_win']:.1%}")
+                        print(f"Player 2 win: {blend['seat_2_win']:.1%}")
+                        print(f"Draw:         {blend['draw']:.1%}")
+                        print(f"Player 1 wins among decisive games: "
+                              f"{result['decisive_player_1_win']:.1%}")
+                    return
+                from .find import find_maps
+
+                result = find_maps(
+                    args.out, models=args.models, maps=args.maps, shortlist=args.shortlist,
+                    games=args.games, seed=args.seed, start_map_seed=args.start_map_seed,
+                    batch_size=args.batch_size, max_draw_rate=args.max_draw_rate,
+                )
+            except ModuleNotFoundError as error:
+                if error.name == "torch":
+                    raise ValueError("Install the inference extra with uv run --extra inference") from error
+                if error.name in {"jax", "polytopia_bot", "polytopia_engine_rs"}:
+                    raise ValueError("Initialize the simulator with git submodule update --init and "
+                                     "run with --extra inference --extra simulation") from error
+                raise
+            except FileNotFoundError as error:
+                raise ValueError(str(error)) from error
+            print(f"Screened {result['distinct_layouts_scored']} distinct boards. "
+                  f"Saved {len(result['candidates'])} to {args.out}.")
+            for row in result["candidates"]:
+                print(f"  Seed {row['generator_seed']}: {row['simulation']['status']} ({row['board']})")
+            print(f"Search receipt: {args.out / 'search.json'}")
+            return
+        if args.command == "play":
+            try:
+                from .play import play
+
+                play(args.board, args.storage, args.seat, args.port)
+            except ModuleNotFoundError as error:
+                if error.name not in {"jax", "polytopia_bot", "polytopia_engine_rs"}:
+                    raise
+                raise ValueError("Run play with --extra simulation and the "
+                                 "initialized simulator submodule") from error
+            except FileNotFoundError as error:
+                raise ValueError(str(error)) from error
+            return
         if args.command == "train":
             try:
                 from .ml.data import (

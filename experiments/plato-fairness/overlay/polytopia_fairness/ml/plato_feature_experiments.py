@@ -1,12 +1,12 @@
 """Ridge logistic feature ablations and compact opening summaries for Plato maps."""
 
 import numpy as np
-from scipy.ndimage import maximum_filter
 
 from .data import EXPANSION_FEATURE_SCHEMA, FEATURE_NAMES
-from .features import FIELD, FOREST, MOUNTAIN
 from .model import PLAYER_FEATURES
-from .plato_logistic_experiments import LogisticDesign, logistic_designs
+from .logistic_design import LogisticDesign, logistic_designs
+from .logistic_design import _chain_features as _chain_features
+from .logistic_design import _with_seat_features as _with_seat_features
 
 _COMPACT = {
     "first_mover",
@@ -200,81 +200,6 @@ def _with_race_pressure(rich, archive):
         design.feature_names + ("opening_tied_village_initiative",
                                 "opening_tied_village_initiative_without_fallback"),
         np.concatenate((design.signs, [-1, -1])),
-    )
-
-
-def _followon_links(villages, passable, *, horizon=4):
-    """Find other villages within a few land steps by flooding from each village."""
-    map_ids, ys, xs = np.nonzero(villages[:, 0])
-    discounted_count = np.zeros(passable.shape, dtype=np.float32)
-    nearest = np.full(passable.shape, np.inf, dtype=np.float32)
-    if not len(map_ids):
-        return discounted_count, nearest
-
-    land = passable[map_ids]
-    destinations = villages[map_ids]
-    frontier = np.zeros_like(land)
-    frontier[np.arange(len(map_ids)), :, ys, xs] = True
-    frontier &= land
-    visited = frontier.copy()
-    weights = np.zeros(land.shape[:2], dtype=np.float32)
-    steps_to_first = np.full_like(weights, np.inf)
-    for step in range(1, horizon + 1):
-        # The 3×3 filter is one compass step, including diagonals. Map and seat axes stay fixed.
-        adjacent = maximum_filter(frontier, size=(1, 1, 3, 3), mode="constant")
-        frontier = adjacent & land & ~visited
-        visited |= frontier
-        # Each other village is counted once, on its first reachable step.
-        hits = (frontier & destinations).sum(axis=(-2, -1))
-        weights += hits * 0.5 ** (step - 1)
-        steps_to_first = np.minimum(steps_to_first, np.where(hits > 0, step, np.inf))
-    discounted_count[map_ids, :, ys, xs] = weights
-    nearest[map_ids, :, ys, xs] = steps_to_first
-    return discounted_count, nearest
-
-
-def _chain_features(archive):
-    """Summarize terrain-aware village-to-village options reachable early in play."""
-    board_names, player_names = FEATURE_NAMES[EXPANSION_FEATURE_SCHEMA]
-    boards = archive["boards"]
-
-    def planes(*names):
-        return boards[:, [board_names.index(name) for name in names]]
-
-    villages = (planes("tiles.structure=1") > 0) & ~planes(
-        "tiles.capital=1", "tiles.capital=2", "tiles.owner=1", "tiles.owner=2"
-    ).any(axis=1, keepdims=True)
-    lowland = planes(f"tiles.terrain={FIELD}", f"tiles.terrain={FOREST}").any(
-        axis=1, keepdims=True
-    )
-    climbing = archive["players"][:, :, player_names.index("climbing")] > 0
-    mountains = planes(f"tiles.terrain={MOUNTAIN}") > 0
-    passable = lowland | (mountains & climbing[..., None, None])
-    followon_value, steps_to_second = _followon_links(villages, passable)
-
-    reachable = planes("seat_1_reachable", "seat_2_reachable") > 0
-    scaled_turns = planes("capital_1_turns", "capital_2_turns")
-    turns = np.where(reachable, np.rint(scaled_turns * (boards.shape[-1] - 1)), np.inf)
-    first_discount = np.exp2(-np.maximum(turns - 1, 0))
-    onward_options = first_discount * followon_value
-    earliest_chain = (turns + steps_to_second).min(axis=(-2, -1))
-    return {
-        "opening_discounted_followon_villages": onward_options.sum(axis=(-2, -1)),
-        "opening_best_followon_hub": onward_options.max(axis=(-2, -1)),
-        "opening_early_village_chain": np.exp2(-np.maximum(earliest_chain - 4, 0)),
-    }
-
-
-def _with_seat_features(design, new_features):
-    features, names, signs = [], [], []
-    for name, per_seat in new_features.items():
-        features.extend((per_seat[:, 0] - per_seat[:, 1], per_seat.sum(axis=1)))
-        names.extend((f"{name}_seat1_minus_seat2", f"{name}_total"))
-        signs.extend((-1, 1))
-    return LogisticDesign(
-        np.column_stack((design.features, *features)),
-        design.feature_names + tuple(names),
-        np.concatenate((design.signs, signs)),
     )
 
 

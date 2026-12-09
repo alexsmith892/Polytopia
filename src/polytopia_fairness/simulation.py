@@ -1,4 +1,4 @@
-"""Auditable single-game adapter around the pinned upstream engine and frozen hero."""
+"""Auditable single-game adapter around the pinned upstream engine and frozen policy."""
 
 import hashlib
 import importlib.metadata
@@ -43,7 +43,7 @@ def provenance(config: Config) -> dict:
     if git("status", "--porcelain", directory=upstream):
         raise ValueError("Upstream submodule has local modifications")
     if file_digest(config.checkpoint_path) != config.checkpoint_sha256:
-        raise ValueError("Hero checkpoint SHA-256 mismatch")
+        raise ValueError("Policy checkpoint SHA-256 mismatch")
     return {
         "upstream_commit": revision,
         "checkpoint_sha256": config.checkpoint_sha256,

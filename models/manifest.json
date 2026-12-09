@@ -1,0 +1,21 @@
+{
+  "schema": "polytopia-fairness-model-v1",
+  "setting": "14 by 14 Bardur Lakes, Plato mirrors",
+  "feature_schema": "bardur-observable-v3",
+  "outcomes": [
+    "seat_1_win",
+    "seat_2_win",
+    "draw"
+  ],
+  "cnn_weight": 0.803108084676649,
+  "training": {
+    "maps": 4000,
+    "games": 120000,
+    "model_seed": 20261205,
+    "source_commit": "92b801574d74d54bce64628d40298b7ee8030e1d"
+  },
+  "sha256": {
+    "cnn.pt": "aa630ec47f35fff96766e543a87196c07cbbeea02a170f1f09d30fa207ca2ffc",
+    "logistic.json": "b85fc1d351dd51616ebd653d40f9e74b6dd0b1085179aa1ad2e042455c1ee3d4"
+  }
+}

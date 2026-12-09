@@ -1,0 +1,221 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 488" role="img">
+<title>14 by 14 Bardur Lakes starting board</title>
+<rect width="460" height="488" rx="12" fill="#152531"/>
+<g stroke="#152531" stroke-width="1">
+<rect x="20" y="20" width="30" height="30" fill="#e2ecd9"><title>Row 1, column 1: field</title></rect>
+<rect x="50" y="20" width="30" height="30" fill="#86bfd2"><title>Row 1, column 2: shallow water</title></rect>
+<rect x="80" y="20" width="30" height="30" fill="#538dae"><title>Row 1, column 3: deep water</title></rect>
+<rect x="110" y="20" width="30" height="30" fill="#538dae"><title>Row 1, column 4: deep water</title></rect>
+<rect x="140" y="20" width="30" height="30" fill="#538dae"><title>Row 1, column 5: deep water</title></rect>
+<rect x="170" y="20" width="30" height="30" fill="#538dae"><title>Row 1, column 6: deep water</title></rect>
+<rect x="200" y="20" width="30" height="30" fill="#86bfd2"><title>Row 1, column 7: shallow water</title></rect>
+<rect x="230" y="20" width="30" height="30" fill="#e2ecd9"><title>Row 1, column 8: field</title></rect>
+<rect x="260" y="20" width="30" height="30" fill="#e2ecd9"><title>Row 1, column 9: field</title></rect>
+<rect x="290" y="20" width="30" height="30" fill="#719879"><title>Row 1, column 10: forest</title></rect>
+<rect x="320" y="20" width="30" height="30" fill="#e2ecd9"><title>Row 1, column 11: field</title></rect>
+<rect x="350" y="20" width="30" height="30" fill="#86bfd2"><title>Row 1, column 12: shallow water</title></rect>
+<rect x="380" y="20" width="30" height="30" fill="#719879"><title>Row 1, column 13: forest</title></rect>
+<rect x="410" y="20" width="30" height="30" fill="#86bfd2"><title>Row 1, column 14: shallow water</title></rect>
+<rect x="20" y="50" width="30" height="30" fill="#e2ecd9"><title>Row 2, column 1: field</title></rect>
+<rect x="50" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 2: shallow water</title></rect>
+<rect x="80" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 3: shallow water</title></rect>
+<rect x="110" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 4: shallow water</title></rect>
+<rect x="140" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 5: shallow water</title></rect>
+<rect x="170" y="50" width="30" height="30" fill="#538dae"><title>Row 2, column 6: deep water</title></rect>
+<rect x="200" y="50" width="30" height="30" fill="#538dae"><title>Row 2, column 7: deep water</title></rect>
+<rect x="230" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 8: shallow water</title></rect>
+<rect x="260" y="50" width="30" height="30" fill="#e2ecd9"><title>Row 2, column 9: field</title></rect>
+<text x="275" y="69" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="290" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 10: shallow water</title></rect>
+<rect x="320" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 11: shallow water</title></rect>
+<rect x="350" y="50" width="30" height="30" fill="#538dae"><title>Row 2, column 12: deep water</title></rect>
+<rect x="380" y="50" width="30" height="30" fill="#86bfd2"><title>Row 2, column 13: shallow water</title></rect>
+<rect x="410" y="50" width="30" height="30" fill="#538dae"><title>Row 2, column 14: deep water</title></rect>
+<rect x="20" y="80" width="30" height="30" fill="#a3a8b1"><title>Row 3, column 1: mountain</title></rect>
+<rect x="50" y="80" width="30" height="30" fill="#a3a8b1"><title>Row 3, column 2: mountain</title></rect>
+<rect x="80" y="80" width="30" height="30" fill="#e2ecd9"><title>Row 3, column 3: field</title></rect>
+<rect x="110" y="80" width="30" height="30" fill="#719879"><title>Row 3, column 4: forest</title></rect>
+<rect x="140" y="80" width="30" height="30" fill="#e2ecd9"><title>Row 3, column 5: field</title></rect>
+<rect x="170" y="80" width="30" height="30" fill="#86bfd2"><title>Row 3, column 6: shallow water</title></rect>
+<rect x="200" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 7: deep water</title></rect>
+<rect x="230" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 8: deep water</title></rect>
+<rect x="260" y="80" width="30" height="30" fill="#86bfd2"><title>Row 3, column 9: shallow water</title></rect>
+<rect x="290" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 10: deep water</title></rect>
+<rect x="320" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 11: deep water</title></rect>
+<rect x="350" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 12: deep water</title></rect>
+<rect x="380" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 13: deep water</title></rect>
+<rect x="410" y="80" width="30" height="30" fill="#538dae"><title>Row 3, column 14: deep water</title></rect>
+<rect x="20" y="110" width="30" height="30" fill="#a3a8b1"><title>Row 4, column 1: mountain</title></rect>
+<rect x="50" y="110" width="30" height="30" fill="#a3a8b1"><title>Row 4, column 2: mountain</title></rect>
+<rect x="80" y="110" width="30" height="30" fill="#e2ecd9"><title>Row 4, column 3: field</title></rect>
+<rect x="110" y="110" width="30" height="30" fill="#e2ecd9"><title>Row 4, column 4: field</title></rect>
+<circle cx="125" cy="125" r="11" fill="#1755a0"/>
+<text x="125" y="130" fill="white" stroke="none" text-anchor="middle" font-size="14" font-weight="bold">1</text>
+<rect x="140" y="110" width="30" height="30" fill="#e2ecd9"><title>Row 4, column 5: field</title></rect>
+<rect x="170" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 6: shallow water</title></rect>
+<rect x="200" y="110" width="30" height="30" fill="#538dae"><title>Row 4, column 7: deep water</title></rect>
+<rect x="230" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 8: shallow water</title></rect>
+<rect x="260" y="110" width="30" height="30" fill="#e2ecd9"><title>Row 4, column 9: field</title></rect>
+<rect x="290" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 10: shallow water</title></rect>
+<rect x="320" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 11: shallow water</title></rect>
+<rect x="350" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 12: shallow water</title></rect>
+<rect x="380" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 13: shallow water</title></rect>
+<rect x="410" y="110" width="30" height="30" fill="#86bfd2"><title>Row 4, column 14: shallow water</title></rect>
+<rect x="20" y="140" width="30" height="30" fill="#a3a8b1"><title>Row 5, column 1: mountain</title></rect>
+<rect x="50" y="140" width="30" height="30" fill="#a3a8b1"><title>Row 5, column 2: mountain</title></rect>
+<rect x="80" y="140" width="30" height="30" fill="#719879"><title>Row 5, column 3: forest</title></rect>
+<rect x="110" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 4: field</title></rect>
+<rect x="140" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 5: field</title></rect>
+<rect x="170" y="140" width="30" height="30" fill="#86bfd2"><title>Row 5, column 6: shallow water</title></rect>
+<rect x="200" y="140" width="30" height="30" fill="#86bfd2"><title>Row 5, column 7: shallow water</title></rect>
+<rect x="230" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 8: field</title></rect>
+<rect x="260" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 9: field</title></rect>
+<rect x="290" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 10: field</title></rect>
+<rect x="320" y="140" width="30" height="30" fill="#a3a8b1"><title>Row 5, column 11: mountain</title></rect>
+<rect x="350" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 12: field</title></rect>
+<rect x="380" y="140" width="30" height="30" fill="#e2ecd9"><title>Row 5, column 13: field</title></rect>
+<text x="395" y="159" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="410" y="140" width="30" height="30" fill="#a3a8b1"><title>Row 5, column 14: mountain</title></rect>
+<rect x="20" y="170" width="30" height="30" fill="#e2ecd9"><title>Row 6, column 1: field</title></rect>
+<text x="35" y="189" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">R</text>
+<rect x="50" y="170" width="30" height="30" fill="#e2ecd9"><title>Row 6, column 2: field</title></rect>
+<rect x="80" y="170" width="30" height="30" fill="#e2ecd9"><title>Row 6, column 3: field</title></rect>
+<rect x="110" y="170" width="30" height="30" fill="#a3a8b1"><title>Row 6, column 4: mountain</title></rect>
+<rect x="140" y="170" width="30" height="30" fill="#719879"><title>Row 6, column 5: forest</title></rect>
+<rect x="170" y="170" width="30" height="30" fill="#719879"><title>Row 6, column 6: forest</title></rect>
+<rect x="200" y="170" width="30" height="30" fill="#719879"><title>Row 6, column 7: forest</title></rect>
+<rect x="230" y="170" width="30" height="30" fill="#719879"><title>Row 6, column 8: forest</title></rect>
+<rect x="260" y="170" width="30" height="30" fill="#e2ecd9"><title>Row 6, column 9: field</title></rect>
+<rect x="290" y="170" width="30" height="30" fill="#e2ecd9"><title>Row 6, column 10: field</title></rect>
+<text x="305" y="189" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="320" y="170" width="30" height="30" fill="#a3a8b1"><title>Row 6, column 11: mountain</title></rect>
+<rect x="350" y="170" width="30" height="30" fill="#86bfd2"><title>Row 6, column 12: shallow water</title></rect>
+<rect x="380" y="170" width="30" height="30" fill="#a3a8b1"><title>Row 6, column 13: mountain</title></rect>
+<rect x="410" y="170" width="30" height="30" fill="#a3a8b1"><title>Row 6, column 14: mountain</title></rect>
+<rect x="20" y="200" width="30" height="30" fill="#86bfd2"><title>Row 7, column 1: shallow water</title></rect>
+<rect x="50" y="200" width="30" height="30" fill="#e2ecd9"><title>Row 7, column 2: field</title></rect>
+<rect x="80" y="200" width="30" height="30" fill="#e2ecd9"><title>Row 7, column 3: field</title></rect>
+<text x="95" y="219" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="110" y="200" width="30" height="30" fill="#e2ecd9"><title>Row 7, column 4: field</title></rect>
+<rect x="140" y="200" width="30" height="30" fill="#a3a8b1"><title>Row 7, column 5: mountain</title></rect>
+<rect x="170" y="200" width="30" height="30" fill="#719879"><title>Row 7, column 6: forest</title></rect>
+<rect x="200" y="200" width="30" height="30" fill="#719879"><title>Row 7, column 7: forest</title></rect>
+<rect x="230" y="200" width="30" height="30" fill="#719879"><title>Row 7, column 8: forest</title></rect>
+<rect x="260" y="200" width="30" height="30" fill="#86bfd2"><title>Row 7, column 9: shallow water</title></rect>
+<rect x="290" y="200" width="30" height="30" fill="#86bfd2"><title>Row 7, column 10: shallow water</title></rect>
+<rect x="320" y="200" width="30" height="30" fill="#86bfd2"><title>Row 7, column 11: shallow water</title></rect>
+<rect x="350" y="200" width="30" height="30" fill="#719879"><title>Row 7, column 12: forest</title></rect>
+<rect x="380" y="200" width="30" height="30" fill="#a3a8b1"><title>Row 7, column 13: mountain</title></rect>
+<rect x="410" y="200" width="30" height="30" fill="#a3a8b1"><title>Row 7, column 14: mountain</title></rect>
+<rect x="20" y="230" width="30" height="30" fill="#86bfd2"><title>Row 8, column 1: shallow water</title></rect>
+<rect x="50" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 2: field</title></rect>
+<rect x="80" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 3: field</title></rect>
+<rect x="110" y="230" width="30" height="30" fill="#86bfd2"><title>Row 8, column 4: shallow water</title></rect>
+<rect x="140" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 5: field</title></rect>
+<rect x="170" y="230" width="30" height="30" fill="#719879"><title>Row 8, column 6: forest</title></rect>
+<rect x="200" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 7: field</title></rect>
+<text x="215" y="249" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="230" y="230" width="30" height="30" fill="#86bfd2"><title>Row 8, column 8: shallow water</title></rect>
+<rect x="260" y="230" width="30" height="30" fill="#86bfd2"><title>Row 8, column 9: shallow water</title></rect>
+<rect x="290" y="230" width="30" height="30" fill="#719879"><title>Row 8, column 10: forest</title></rect>
+<rect x="320" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 11: field</title></rect>
+<rect x="350" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 12: field</title></rect>
+<rect x="380" y="230" width="30" height="30" fill="#e2ecd9"><title>Row 8, column 13: field</title></rect>
+<rect x="410" y="230" width="30" height="30" fill="#719879"><title>Row 8, column 14: forest</title></rect>
+<rect x="20" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 1: field</title></rect>
+<rect x="50" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 2: field</title></rect>
+<rect x="80" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 3: field</title></rect>
+<rect x="110" y="260" width="30" height="30" fill="#719879"><title>Row 9, column 4: forest</title></rect>
+<rect x="140" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 5: field</title></rect>
+<rect x="170" y="260" width="30" height="30" fill="#719879"><title>Row 9, column 6: forest</title></rect>
+<rect x="200" y="260" width="30" height="30" fill="#719879"><title>Row 9, column 7: forest</title></rect>
+<rect x="230" y="260" width="30" height="30" fill="#719879"><title>Row 9, column 8: forest</title></rect>
+<rect x="260" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 9: field</title></rect>
+<rect x="290" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 10: field</title></rect>
+<rect x="320" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 11: field</title></rect>
+<circle cx="335" cy="275" r="11" fill="#a23c29"/>
+<text x="335" y="280" fill="white" stroke="none" text-anchor="middle" font-size="14" font-weight="bold">2</text>
+<rect x="350" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 12: field</title></rect>
+<rect x="380" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 13: field</title></rect>
+<rect x="410" y="260" width="30" height="30" fill="#e2ecd9"><title>Row 9, column 14: field</title></rect>
+<rect x="20" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 1: field</title></rect>
+<text x="35" y="309" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">R</text>
+<rect x="50" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 2: field</title></rect>
+<rect x="80" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 3: field</title></rect>
+<rect x="110" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 4: field</title></rect>
+<text x="125" y="309" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="140" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 5: field</title></rect>
+<rect x="170" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 6: field</title></rect>
+<rect x="200" y="290" width="30" height="30" fill="#719879"><title>Row 10, column 7: forest</title></rect>
+<rect x="230" y="290" width="30" height="30" fill="#719879"><title>Row 10, column 8: forest</title></rect>
+<rect x="260" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 9: field</title></rect>
+<rect x="290" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 10: field</title></rect>
+<rect x="320" y="290" width="30" height="30" fill="#719879"><title>Row 10, column 11: forest</title></rect>
+<rect x="350" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 12: field</title></rect>
+<rect x="380" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 13: field</title></rect>
+<text x="395" y="309" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">R</text>
+<rect x="410" y="290" width="30" height="30" fill="#e2ecd9"><title>Row 10, column 14: field</title></rect>
+<rect x="20" y="320" width="30" height="30" fill="#a3a8b1"><title>Row 11, column 1: mountain</title></rect>
+<rect x="50" y="320" width="30" height="30" fill="#a3a8b1"><title>Row 11, column 2: mountain</title></rect>
+<rect x="80" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 3: field</title></rect>
+<rect x="110" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 4: field</title></rect>
+<rect x="140" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 5: field</title></rect>
+<rect x="170" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 6: field</title></rect>
+<rect x="200" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 7: field</title></rect>
+<rect x="230" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 8: field</title></rect>
+<text x="245" y="339" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="260" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 9: field</title></rect>
+<rect x="290" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 10: field</title></rect>
+<rect x="320" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 11: field</title></rect>
+<rect x="350" y="320" width="30" height="30" fill="#e2ecd9"><title>Row 11, column 12: field</title></rect>
+<rect x="380" y="320" width="30" height="30" fill="#a3a8b1"><title>Row 11, column 13: mountain</title></rect>
+<rect x="410" y="320" width="30" height="30" fill="#719879"><title>Row 11, column 14: forest</title></rect>
+<rect x="20" y="350" width="30" height="30" fill="#a3a8b1"><title>Row 12, column 1: mountain</title></rect>
+<rect x="50" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 2: field</title></rect>
+<rect x="80" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 3: field</title></rect>
+<text x="95" y="369" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">R</text>
+<rect x="110" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 4: field</title></rect>
+<rect x="140" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 5: field</title></rect>
+<rect x="170" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 6: field</title></rect>
+<rect x="200" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 7: field</title></rect>
+<rect x="230" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 8: field</title></rect>
+<rect x="260" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 9: field</title></rect>
+<rect x="290" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 10: field</title></rect>
+<rect x="320" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 11: field</title></rect>
+<text x="335" y="369" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="350" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 12: field</title></rect>
+<rect x="380" y="350" width="30" height="30" fill="#e2ecd9"><title>Row 12, column 13: field</title></rect>
+<rect x="410" y="350" width="30" height="30" fill="#719879"><title>Row 12, column 14: forest</title></rect>
+<rect x="20" y="380" width="30" height="30" fill="#a3a8b1"><title>Row 13, column 1: mountain</title></rect>
+<rect x="50" y="380" width="30" height="30" fill="#a3a8b1"><title>Row 13, column 2: mountain</title></rect>
+<rect x="80" y="380" width="30" height="30" fill="#a3a8b1"><title>Row 13, column 3: mountain</title></rect>
+<rect x="110" y="380" width="30" height="30" fill="#e2ecd9"><title>Row 13, column 4: field</title></rect>
+<rect x="140" y="380" width="30" height="30" fill="#e2ecd9"><title>Row 13, column 5: field</title></rect>
+<text x="155" y="399" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">V</text>
+<rect x="170" y="380" width="30" height="30" fill="#86bfd2"><title>Row 13, column 6: shallow water</title></rect>
+<rect x="200" y="380" width="30" height="30" fill="#86bfd2"><title>Row 13, column 7: shallow water</title></rect>
+<rect x="230" y="380" width="30" height="30" fill="#719879"><title>Row 13, column 8: forest</title></rect>
+<rect x="260" y="380" width="30" height="30" fill="#719879"><title>Row 13, column 9: forest</title></rect>
+<rect x="290" y="380" width="30" height="30" fill="#e2ecd9"><title>Row 13, column 10: field</title></rect>
+<rect x="320" y="380" width="30" height="30" fill="#e2ecd9"><title>Row 13, column 11: field</title></rect>
+<rect x="350" y="380" width="30" height="30" fill="#e2ecd9"><title>Row 13, column 12: field</title></rect>
+<rect x="380" y="380" width="30" height="30" fill="#e2ecd9"><title>Row 13, column 13: field</title></rect>
+<rect x="410" y="380" width="30" height="30" fill="#719879"><title>Row 13, column 14: forest</title></rect>
+<text x="425" y="399" fill="#152531" stroke="none" text-anchor="middle" font-size="11" font-weight="bold">R</text>
+<rect x="20" y="410" width="30" height="30" fill="#a3a8b1"><title>Row 14, column 1: mountain</title></rect>
+<rect x="50" y="410" width="30" height="30" fill="#a3a8b1"><title>Row 14, column 2: mountain</title></rect>
+<rect x="80" y="410" width="30" height="30" fill="#86bfd2"><title>Row 14, column 3: shallow water</title></rect>
+<rect x="110" y="410" width="30" height="30" fill="#e2ecd9"><title>Row 14, column 4: field</title></rect>
+<rect x="140" y="410" width="30" height="30" fill="#e2ecd9"><title>Row 14, column 5: field</title></rect>
+<rect x="170" y="410" width="30" height="30" fill="#86bfd2"><title>Row 14, column 6: shallow water</title></rect>
+<rect x="200" y="410" width="30" height="30" fill="#538dae"><title>Row 14, column 7: deep water</title></rect>
+<rect x="230" y="410" width="30" height="30" fill="#86bfd2"><title>Row 14, column 8: shallow water</title></rect>
+<rect x="260" y="410" width="30" height="30" fill="#719879"><title>Row 14, column 9: forest</title></rect>
+<rect x="290" y="410" width="30" height="30" fill="#719879"><title>Row 14, column 10: forest</title></rect>
+<rect x="320" y="410" width="30" height="30" fill="#e2ecd9"><title>Row 14, column 11: field</title></rect>
+<rect x="350" y="410" width="30" height="30" fill="#e2ecd9"><title>Row 14, column 12: field</title></rect>
+<rect x="380" y="410" width="30" height="30" fill="#e2ecd9"><title>Row 14, column 13: field</title></rect>
+<rect x="410" y="410" width="30" height="30" fill="#e2ecd9"><title>Row 14, column 14: field</title></rect>
+</g>
+<text x="20" y="467" fill="#f4f7fa" font-family="sans-serif" font-size="13">1 Player 1    2 Player 2    V Village    R Ruin</text>
+</svg>

@@ -10,5 +10,5 @@ git submodule update --init --recursive
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/polytopia-fairness/cargo-target}"
 export JAX_PLATFORMS=cpu
 export UV_LINK_MODE=copy
-uv sync --locked
-uv run --locked polytopia-fairness doctor
+uv sync --locked --extra simulation
+uv run --locked --extra simulation polytopia-fairness doctor

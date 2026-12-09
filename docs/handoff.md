@@ -1,4 +1,4 @@
-# Continuing the project
+# Historical Hero dataset handoff
 
 ## What to share
 
@@ -40,8 +40,8 @@ git remote set-url origin https://github.com/alexsmith892/Polytopia.git
 mkdir -p data/datasets
 cp "$HANDOFF_DIR/fairness.sqlite3" data/datasets/fairness.sqlite3
 bash scripts/bootstrap.sh
-uv run --locked python -m polytopia_fairness.dataset check
-uv run --locked python -m polytopia_fairness.dataset stats
+uv run --locked --extra simulation python -m polytopia_fairness.dataset check
+uv run --locked --extra simulation python -m polytopia_fairness.dataset stats
 ```
 
 The bundle contains this project's code/history, not the upstream submodule or
@@ -67,7 +67,7 @@ initial handoff database hash; it describes this snapshot, not future appends.
 Implemented: locked CPU/CUDA setup, frozen map export and self-play, bounded
 fresh GPU workers with recovery, hour/disk-bounded campaigns, action replay audit,
 GUI replay export, and the appendable combined SQLite dataset. The dataset can
-train the [logistic baseline](../README.md#logistic-fairness-baseline) and the
+train the [logistic baseline](../experiments/logistic-baseline/) and the
 [fairness CNN](fairness-model.md#train-on-existing-matches). See the
 [original project spec](project-spec.md) for the research plan.
 
@@ -97,7 +97,7 @@ when defining training labels.
 
 For the GPU environment, run `bash scripts/bootstrap-gpu.sh`. It creates a
 separate native Linux cache environment. On the tested laptop, CUDA inference
-was much faster than CPU; healthy collection was roughly 750–850 games/hour,
+was much faster than CPU; healthy collection was roughly 750â€“850 games/hour,
 with variation from game lengths and startup. Fresh worker processes avoid the
 observed long-lived CUDA stall. CPU-only use remains supported.
 
@@ -109,9 +109,9 @@ JAX_COMPILATION_CACHE_DIR="$HOME/.cache/polytopia-fairness/jax" \
   --out data/selfplay/9ab89f5a/next-collection \
   --seconds 3600 --min-free-gib 10 --start-map-seed 40072
 
-uv run --locked python -m polytopia_fairness.dataset append \
+uv run --locked --extra simulation python -m polytopia_fairness.dataset append \
   data/selfplay/9ab89f5a/next-collection
-uv run --locked python -m polytopia_fairness.dataset check
+uv run --locked --extra simulation python -m polytopia_fairness.dataset check
 ```
 
 The campaign audits completed shards after generation stops; Ctrl+C once stops

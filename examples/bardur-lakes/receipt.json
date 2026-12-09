@@ -1,0 +1,42 @@
+{
+  "generator_seed": 2000259,
+  "layout_family_id": "2cbbebdfed0e4f2d3aa7604b26103148869ff3b8ca35e8f421b41f748ac85207",
+  "model_id": "390ab8860d09ff7ac0b130ea8101323b457e933e01b2b18112eb2c565298f8ec",
+  "predictions": {
+    "cnn": {
+      "seat_1_win": 0.4768872559070587,
+      "seat_2_win": 0.42629626393318176,
+      "draw": 0.09681648015975952
+    },
+    "logistic": {
+      "seat_1_win": 0.40404461255465773,
+      "seat_2_win": 0.5245374041364665,
+      "draw": 0.07141798330887564
+    },
+    "blend": {
+      "seat_1_win": 0.4625451283401887,
+      "seat_2_win": 0.44563915019135636,
+      "draw": 0.09181572146845489
+    }
+  },
+  "decisive_player_1_win": 0.5093075703623541,
+  "expected_player_1_score": 0.5084529890744162,
+  "simulation": {
+    "source": "Archived 30-game Plato training batch",
+    "status": "needs_more_games",
+    "games": 30,
+    "outcomes": {
+      "seat_1_win": 13,
+      "seat_2_win": 15,
+      "draw": 2
+    },
+    "decisive_player_1_interval_95": [
+      0.2953156998279538,
+      0.6418731076553209
+    ],
+    "draw_rate_interval_95": [
+      0.018477023791270378,
+      0.2132345836261692
+    ]
+  }
+}

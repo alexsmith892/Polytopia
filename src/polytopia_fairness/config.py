@@ -5,6 +5,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PLATO = "vendor/polytopia-bot/weights/plato/final.npz"
+PLATO_SHA256 = "aced9e4ea74527631b63236a0e0697bff37896549d7349083698d672c15e9420"
 
 
 @dataclass(frozen=True)

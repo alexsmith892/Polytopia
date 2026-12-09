@@ -5,12 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "polytopia-fairness"
 version = "0.1.0"
-description = "Reproducible starting-map fairness experiments for Polytopia"
+description = "Screen and test starting boards for Bardur Lakes matches"
 requires-python = ">=3.12,<3.13"
-dependencies = ["polytopia-bot", "polytopia-engine-rs", "scipy>=1.14,<2"]
+dependencies = ["numpy>=2,<3", "scipy>=1.14,<2"]
 
 [project.optional-dependencies]
-cuda = ["jax[cuda12]==0.11.2; sys_platform == 'linux'"]
+inference = ["torch>=2.7,<3"]
+simulation = ["polytopia-bot", "polytopia-engine-rs"]
+cuda = ["polytopia-bot", "polytopia-engine-rs", "jax[cuda12]==0.11.2; sys_platform == 'linux'"]
 
 [project.scripts]
 polytopia-fairness = "polytopia_fairness.cli:main"
@@ -19,8 +21,14 @@ polytopia-fairness = "polytopia_fairness.cli:main"
 dev = ["pytest>=9,<10", "ruff>=0.14,<1"]
 
 [tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
 polytopia-bot = { path = "vendor/polytopia-bot", editable = true }
 polytopia-engine-rs = { path = "vendor/polytopia-bot/engine-rs" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.setuptools.packages.find]
 where = ["src"]

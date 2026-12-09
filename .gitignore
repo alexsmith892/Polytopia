@@ -22,3 +22,7 @@ runs/
 /plato-fairness-experiments.bundle
 /SHA256SUMS.txt
 /START-HERE.txt
+
+# Local browser, scheduler and Windows shell state
+/work/
+/Microsoft/Windows/PowerShell/

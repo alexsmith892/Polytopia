@@ -111,7 +111,7 @@ class BatchedSimulator(Simulator):
         elapsed = np.zeros(count)
         started = last_progress = time.monotonic()
         with ExitStack() as stack:
-            traces = [stack.enter_context(path.open("x", encoding="utf-8")) for path in trace_paths]
+            traces = [stack.enter_context(path.open("x", encoding="utf-8", newline="\n")) for path in trace_paths]
             while not finished.all():
                 scalars = self.batch.scalars()
                 terminal = np.asarray(scalars["terminated"]) | np.asarray(scalars["truncated"])

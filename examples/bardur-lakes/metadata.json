@@ -1,0 +1,14 @@
+{
+  "ordered_map_id": "5148577142629ba60f452b0b69f22d6965921ffb02f3d7d12584298cc0c90e71",
+  "layout_family_id": "2cbbebdfed0e4f2d3aa7604b26103148869ff3b8ca35e8f421b41f748ac85207",
+  "generator_seed": 2000259,
+  "config_id": "4ff19821f074ace75fe54c33b7f62ec2204512cc5e2db3ae47b1f2f8e424069c",
+  "first_moving_seat": 1,
+  "capital_tiles_by_seat": [
+    45,
+    122
+  ],
+  "initial_state_sha256": "12cb1c5aed524c1db8cf6a20241852e1e4f56a4128cf0508640db0534a1de117",
+  "observable_sha256": "e43bd5d474fb827da862fc44a5892b72874e269122f3341b1e3b25be61180ceb",
+  "state_path": "initial-state.npz"
+}

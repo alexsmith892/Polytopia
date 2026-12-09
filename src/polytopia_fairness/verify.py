@@ -205,7 +205,10 @@ def verify(run: Path, expected_games: int | None = None, *, validated_provenance
                 f"Verified {game_number}/{len(completed)} games ({total_actions} actions)",
                 flush=True,
             )
-    if map_seeds != set(range(manifest["first_map_seed"], manifest["first_map_seed"] + len(maps))):
+    expected_seeds = manifest.get(
+        "map_seeds", range(manifest["first_map_seed"], manifest["first_map_seed"] + len(maps))
+    )
+    if len(expected_seeds) != len(maps) or map_seeds != set(expected_seeds):
         raise ValueError("Generator seeds do not match the planned map range")
     if manifest["summary"]["completed_games"] != len(completed):
         raise ValueError("Manifest summary count mismatch")
