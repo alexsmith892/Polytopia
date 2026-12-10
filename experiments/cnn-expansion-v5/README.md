@@ -28,7 +28,9 @@ uv run --frozen --extra training --no-dev python experiments/cnn-expansion-v5/ex
 ```
 
 This uses the saved checkpoints on CPU to score the historical internal and
-external layouts and checks the results against the recorded table. The fitted
+external layouts and checks the results against the recorded table. To allow
+for CPU and CUDA rounding differences, the check allows 0.0001 in log loss
+and one game's worth of accuracy. The fitted
 checkpoints, scores, and training receipts are in
 [`recorded-results.tar.gz`](recorded-results.tar.gz). The encoded inputs
 and aligned labels are in [`prepared-inputs.tar.gz`](prepared-inputs.tar.gz).

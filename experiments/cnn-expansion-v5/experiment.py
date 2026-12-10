@@ -316,10 +316,15 @@ def reproduce(device: str):
         for seed, result in comparison["seeds"].items():
             for group in ("matched_internal", "matched_external", "full_external"):
                 for model, metrics in result[group]["scores"].items():
-                    for metric in ("log_loss", "accuracy"):
+                    tolerances = {"log_loss": 1e-4, "accuracy": 1 / result[group]["games"]}
+                    for metric, tolerance in tolerances.items():
                         expected = recorded["seeds"][seed][group]["scores"][model][metric]
-                        if not np.isclose(metrics[metric], expected, rtol=0, atol=1e-5):
-                            raise ValueError(f"Reproduced {seed} {group} {model} {metric} differs")
+                        actual = metrics[metric]
+                        if not np.isclose(actual, expected, rtol=0, atol=tolerance + 1e-12):
+                            raise ValueError(
+                                f"{seed} {group} {model} {metric}: {actual:.8f} "
+                                f"differs from {expected:.8f} by more than {tolerance:.8f}"
+                            )
         print(json.dumps(comparison, indent=2))
 
 
