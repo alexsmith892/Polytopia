@@ -31,6 +31,12 @@ each board's actual new simulation evidence. The ten slide examples'
 seeds, layout identities, and outcome counts are in the
 [slide map index](../experiments/map-screening/slide-example-maps.csv).
 
+## Additional CNN comparison
+
+The village-aware CNN was also refit on the same 120,000 games. The comparison
+includes both seeds, their trained checkpoints, and a command to rescore the
+external layouts. [Additional CNN experiment](../experiments/cnn-expansion-v5/README.md)
+
 ## Files
 
 - [Prepared data and evaluation ZIP](../experiments/map-screening/plato-training-and-evaluation.zip)

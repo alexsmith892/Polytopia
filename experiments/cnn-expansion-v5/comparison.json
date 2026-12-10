@@ -1,0 +1,123 @@
+{
+  "source_commit": "543164e6d4add13402bcca95478275d47c6ff5fd",
+  "feature_schema": "bardur-observable-v5",
+  "training_games": 120000,
+  "training_maps": 4000,
+  "split_seed": 20261204,
+  "seeds": {
+    "20261204": {
+      "selected_epoch": 2,
+      "matched_internal": {
+        "maps": 600,
+        "games": 18000,
+        "scores": {
+          "cnn-grid": {
+            "log_loss": 0.7388143673164065,
+            "accuracy": 0.6789444444444445
+          },
+          "blend-chains": {
+            "log_loss": 0.7267786184007048,
+            "accuracy": 0.6832222222222222
+          },
+          "cnn-v5": {
+            "log_loss": 0.7370650172233582,
+            "accuracy": 0.6790555555555555
+          }
+        }
+      },
+      "matched_external": {
+        "maps": 810,
+        "games": 9720,
+        "scores": {
+          "cnn-grid": {
+            "log_loss": 0.7307277827808014,
+            "accuracy": 0.6930041152263374
+          },
+          "blend-chains": {
+            "log_loss": 0.7223340644415034,
+            "accuracy": 0.697119341563786
+          },
+          "cnn-v5": {
+            "log_loss": 0.7438238263130188,
+            "accuracy": 0.6839506172839506
+          }
+        }
+      },
+      "full_external": {
+        "maps": 810,
+        "games": 9720,
+        "scores": {
+          "cnn-grid": {
+            "log_loss": 0.7355084501937463,
+            "accuracy": 0.6916666666666667
+          },
+          "blend-chains": {
+            "log_loss": 0.727675145634399,
+            "accuracy": 0.6939300411522634
+          },
+          "cnn-v5": {
+            "log_loss": 0.7314183712005615,
+            "accuracy": 0.6932098765432099
+          }
+        }
+      }
+    },
+    "20261205": {
+      "selected_epoch": 3,
+      "matched_internal": {
+        "maps": 600,
+        "games": 18000,
+        "scores": {
+          "cnn-grid": {
+            "log_loss": 0.7374751208559714,
+            "accuracy": 0.686
+          },
+          "blend-chains": {
+            "log_loss": 0.7311423342342463,
+            "accuracy": 0.6877777777777778
+          },
+          "cnn-v5": {
+            "log_loss": 0.7233626246452332,
+            "accuracy": 0.6885
+          }
+        }
+      },
+      "matched_external": {
+        "maps": 810,
+        "games": 9720,
+        "scores": {
+          "cnn-grid": {
+            "log_loss": 0.730527231522939,
+            "accuracy": 0.6988683127572016
+          },
+          "blend-chains": {
+            "log_loss": 0.7266897065056391,
+            "accuracy": 0.6983539094650206
+          },
+          "cnn-v5": {
+            "log_loss": 0.7279847860336304,
+            "accuracy": 0.699485596707819
+          }
+        }
+      },
+      "full_external": {
+        "maps": 810,
+        "games": 9720,
+        "scores": {
+          "cnn-grid": {
+            "log_loss": 0.7267333686679947,
+            "accuracy": 0.6933127572016461
+          },
+          "blend-chains": {
+            "log_loss": 0.7194042028641604,
+            "accuracy": 0.7006172839506173
+          },
+          "cnn-v5": {
+            "log_loss": 0.7275057435035706,
+            "accuracy": 0.684156378600823
+          }
+        }
+      }
+    }
+  }
+}

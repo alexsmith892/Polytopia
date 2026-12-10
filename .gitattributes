@@ -8,3 +8,4 @@
 *.npz binary
 *.pt binary
 *.zip binary
+*.tar.gz binary

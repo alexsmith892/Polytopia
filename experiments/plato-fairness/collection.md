@@ -34,7 +34,7 @@ compact outcome index alongside the full traces.
 
 ## Matched Hero and Plato generation
 
-The attached Hero export contains 1,556 games on 389 Lakes maps. The comparison
+The historical Hero export contains 1,556 games on 389 Lakes maps. The comparison
 runs the original Plato checkpoint on both seats for each recorded Hero game.
 It uses the same saved engine state, policy seeds, rules and 100-round cap.
 The database remains the source of Hero outcomes and starting positions.
@@ -47,13 +47,16 @@ the portal if you need the department's compiler or Python. The CUDA extra
 below supplies the CUDA 12 userspace packages for the project's pinned JAX.
 
 ```bash
-bash scripts/bootstrap.sh
-uv pip install --python .venv/bin/python 'jax[cuda12]==0.11.2'
+git submodule update --init --recursive
+uv sync --locked --extra training --extra cuda
+export PYTHONPATH="$PWD/experiments/plato-fairness/overlay:$PWD/src"
 .venv/bin/python -m polytopia_fairness.cli paired-plan --db data/fairness.sqlite3
 ```
 
-Place the original SQLite export at `data/fairness.sqlite3` on shared storage
-visible to the compute nodes. Keep the same export for collection and training.
+Place the historical SQLite export from the raw-game archive at
+`data/fairness.sqlite3` on shared storage visible to the compute nodes. See the
+[raw-game archive entry](../../README.md#reproduce-the-results). Keep the same
+export for collection and training.
 The plan records its game count, map count and a fingerprint of the matched jobs.
 
 ## Collect Plato self-play
@@ -85,10 +88,11 @@ by Slurm. Use a distinct output directory for a local CPU diagnostic.
 ## Fit both predictors
 
 Run the following after all expected Plato games exist. PyTorch and Matplotlib
-are only needed for this stage. Use a compute node for training on the cluster.
+are included in the locked training extra. Use a compute node for training on
+the cluster. For CPU-only comparison use `uv sync --frozen --extra training`.
 
 ```bash
-uv run --locked --with torch --with matplotlib polytopia-fairness paired-compare \
+.venv/bin/python -m polytopia_fairness.cli paired-compare \
   --db data/fairness.sqlite3 --run runs/plato-paired --out runs/hero-plato-comparison
 ```
 
