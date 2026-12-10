@@ -99,7 +99,7 @@ workflow, and [the experiment archive](experiments/plato-fairness/README.md) for
 training, architecture and feature comparisons, and negative results.
 
 Individual game records and starting-state archives are stored separately.
-**Raw-game archive (Google Drive): `GOOGLE_DRIVE_RAW_GAMES_URL` (placeholder).**
+**Raw-game archive (Google Drive): `https://drive.google.com/file/d/17qDjfEE1oCSqIyxoawZzBve936sLuxaz/view?usp=sharing`**
 
 ## Credits
 
