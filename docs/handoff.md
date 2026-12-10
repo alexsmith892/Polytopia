@@ -1,5 +1,12 @@
 # Historical Hero dataset handoff
 
+This page preserves the November 29 Hero handoff and its collection workflow.
+The current release ships a **v3 grid CNN / village-chain logistic blend**
+trained on **120,000 Plato games from 4,000 layouts**. Its models are already
+in [`models/`](../models/manifest.json); no Hero database is needed to score
+a board. Start with the [model guide](fairness-model.md) for current inference
+and the [evaluation guide](evaluation.md) for the prepared Plato archive.
+
 ## What to share
 
 Share the project code and **`data/datasets/fairness.sqlite3`**. That single
@@ -62,7 +69,7 @@ one configuration, and outcomes 273 first-seat wins / 243 second-seat wins /
 bindings. The tracked [dataset snapshot](dataset-snapshot.json) records the
 initial handoff database hash; it describes this snapshot, not future appends.
 
-## Current state and next work
+## Historical pipeline and CNN experiments
 
 Implemented: locked CPU/CUDA setup, frozen map export and self-play, bounded
 fresh GPU workers with recovery, hour/disk-bounded campaigns, action replay audit,
@@ -71,12 +78,15 @@ train the [logistic baseline](../experiments/logistic-baseline/) and the
 [fairness CNN](fairness-model.md#train-on-existing-matches). See the
 [original project spec](project-spec.md) for the research plan.
 
-The latest CNN input schema is v5 (`--multinomial-features`): 49 board planes
+The optional v5 CNN input schema (`--multinomial-features`) has 49 board planes
 and 68 features per seat, including the opening estimates and 31 multinomial
 baseline metrics. See the [v5 training command](fairness-model.md#train-on-existing-matches)
 and [feature definitions](../src/polytopia_fairness/ml/engineered-features.md#multinomial-features-in-v5).
-The trainer still defaults to v2; saved checkpoints identify their own schema
-and architecture. The CNN guide preserves the historical v3/v4 measurements.
+The standalone trainer still defaults to v2; saved checkpoints identify their
+own schema and architecture. The released scorer uses v3 with 47 planes and
+28 features per seat. The [v5 full-data comparison](../experiments/cnn-expansion-v5/README.md)
+had mixed external results against the grid CNN; the released blend led at
+both seeds. The model guide also preserves the historical Hero v3/v4 measurements.
 
 Four games per map provide noisy empirical probabilities. Preserve the
 individual outcomes and group evaluation splits by `layout_family_id` to keep

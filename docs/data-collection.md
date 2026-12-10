@@ -1,5 +1,12 @@
 # Bounded data collection
 
+This guide covers the historical Hero campaigns and SQLite workflow. The
+released fairness model uses a separate 120,000-game Plato archive. Use the
+[Plato collection guide](../experiments/plato-fairness/collection.md) for that
+pipeline, [dataset notes](dataset.md) for the prepared inputs, and the
+[README](../README.md#find-and-play-a-board) for fresh Plato playtests with
+the released model. Keep Hero and Plato endpoint configurations separate.
+
 Use a separate campaign for each collection window. Keep campaigns grouped by
 endpoint configuration, for example
 `data/selfplay/9ab89f5a/hour-20261129/`. The existing 300-game collection remains

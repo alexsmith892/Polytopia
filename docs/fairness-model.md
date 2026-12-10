@@ -1,17 +1,135 @@
-# Generalized fairness CNN
+# Starting-map fairness model
 
-This module predicts three outcomes for a two-seat initial position. It is an
-optional PyTorch component for the frozen simulator and playing policy. The
-latest feature schema is `bardur-observable-v5`, with 49 board planes and 68
-features per seat. Select it with `--multinomial-features`; the trainer's default
-schema remains v2. The architecture options below are selected separately.
+The released predictor combines a **v3 grid CNN and a 143-feature multinomial
+logistic regression**. It predicts `seat_1_win`, `seat_2_win`, and `draw` for
+two identical Plato agents on 14×14 Bardur Lakes starts under the pinned
+simulator, with fog, temperature-1 sampling, no search, and a 100-round cap.
+Unresolved games at the cap count as draws. Native event randomness stays
+conditional on the saved engine state.
+
+The fitted bundle is tracked in [`models/`](../models/manifest.json). Its
+manifest records feature schema `bardur-observable-v3`, model seed `20261205`,
+training on **4,000 layouts and 120,000 games**, and both model checksums.
+The v4/v5 encoders and village-aware architecture described later are
+experimental options; `score` and `find` use the released v3 blend by default.
+
+## Score a saved board
+
+From the repository root:
+
+```sh
+uv run --frozen --extra inference --no-dev polytopia-fairness score examples/bardur-lakes
+uv run --frozen --extra inference --no-dev polytopia-fairness score examples/bardur-lakes --json
+```
+
+Scoring requires matching `layout.npz` and turn-zero `observable.npz` files.
+The loader checks agreement on terrain, structures, resources, and capital
+locations, verifies model checksums, and checks the saved feature orders.
+It runs on CPU without the simulator, training data, or downloaded weights.
+The example blend predicts about **46.3% seat 1 win, 44.6% seat 2 win, and
+9.2% draw**. Seat 1's conditional win probability among decisive games is
+about **50.9%**.
+
+For repeated scoring in Python, reuse one predictor:
+
+```python
+from pathlib import Path
+from polytopia_fairness.ml.predict import FairnessPredictor
+
+predictor = FairnessPredictor()
+result = predictor.score(Path("examples/bardur-lakes"))
+print(result["predictions"]["blend"])
+print(result["decisive_player_1_win"])
+```
+
+`--json` includes the CNN, logistic, and blend predictions, the decisive win
+probability, expected seat-1 score `p1 + 0.5 * p_draw`, and `model_id` (the
+manifest's SHA-256). Use `--models PATH` to load another compatible bundle.
+The release loader requires the v3 schema; selecting a newer encoder during
+training does not replace the released models.
+
+## Released architecture and inputs
+
+| Component | Released configuration |
+| --- | --- |
+| CNN board input | `B,47,14,14`: 27 raw planes plus 20 engineered geometry, reachability, and expansion planes |
+| CNN player input | `B,2,28`: 15 starting features, nine original engineered scalars, and four expansion scalars per physical seat |
+| First mover | `B,1`: +1 for seat 1, −1 for seat 2 |
+| Convolutions | Channels `47 → 16 → 32 → 64 → 64`; kernels `5,3,3,3`; dilations `1,1,2,2`; BatchNorm and ReLU |
+| Board embedding | Adaptive 4×4 average pooling, then `1,024 → 128` |
+| Player embedding | Shared `28 → 32 → 16` MLP per seat |
+| Prediction head | `161 → 64 → 32 → 2`, with dropout 0.1 during training |
+| Outcome head | Separate decisive advantage and draw logits at equal Elo |
+| Symmetries | Eight training orientations; average eight probability vectors at inference; explicit seat relabeling symmetry |
+| Logistic regression | 143 standardized features, L2 `0.0001`, seat-relabeled training examples and averaged predictions |
+
+The CNN has a 15×15 receptive field and uses the pooled spatial grid with an
+outcome-only head. For each orientation, with decisive logit `a` and draw logit `d`, its
+probabilities are `(1 - sigmoid(d)) * sigmoid(a)`,
+`(1 - sigmoid(d)) * (1 - sigmoid(a))`, and `sigmoid(d)`.
+
+The logistic design combines the original 62 layout features, 19 additional
+summaries and interactions, 56 difference/total features from the 28 per-seat
+CNN inputs, and six village-chain features. Those last six summarize discounted onward
+villages, the best follow-on hub, and early village chains for each seat as
+differences and totals. The saved JSON includes feature order, means, scales,
+coefficients, and intercepts. See the
+[shared logistic design](../src/polytopia_fairness/ml/logistic_design.py) and
+[spatial feature definitions](../src/polytopia_fairness/ml/engineered-features.md).
+
+The blend is an arithmetic mean of the three outcome probabilities:
+
+```text
+p_blend = 0.803108084676649 * p_cnn + 0.196891915323351 * p_logistic
+```
+
+It combines probabilities before computing the decisive win ratio
+`p1 / (p1 + p2)`. The signed imbalance `p1 - p2` and expected score
+`p1 + 0.5 * p_draw` describe different quantities from that ratio.
+
+## Training, evaluation, and screening
+
+Five layout-family folds on **3,400 development layouts / 102,000 games**
+selected the CNN epoch, logistic penalty, and blend weight. The remaining
+600 layouts / 18,000 games formed the historical internal test set. Seed
+`20261205` selected four CNN epochs. Both components were then refit on all
+4,000 layouts / 120,000 games, keeping the development-selected settings
+and blend weight. The full refit therefore includes the historical internal
+test layouts in its training data.
+
+The released models were evaluated on **810 separate layouts / 9,720 games**
+(12 games per layout):
+
+| Model | External log loss ↓ | Game accuracy ↑ |
+| --- | ---: | ---: |
+| Grid CNN | 0.7267 | 69.33% |
+| Village-chain logistic regression | 0.7688 | 67.47% |
+| Blend | **0.7194** | **70.06%** |
+
+The external panel was also used in earlier model exploration. These results
+measure performance on separate layout families, but a fresh untouched panel
+would provide stronger evidence. See [evaluation](evaluation.md) for the
+reproduction command, paired comparison, and subsequent v5 experiment, and the
+[Plato experiment archive](../experiments/plato-fairness/README.md#reproduce)
+for full training instructions. The SQLite `train` command below trains a
+standalone CNN and does not reproduce the released blend.
+
+`find` screens for a decisive seat-1 probability in **45–55%** and a predicted
+draw rate at most **25%** by default. Fresh Plato playtests mark a board
+`confirmed` only when its entire 95% Wilson interval for decisive seat-1 wins
+is within **40–60%** and its draw-rate interval's upper bound is within the
+draw limit. Insufficient evidence is `needs_more_games`; intervals wholly
+outside a criterion yield `outside_fairness_rule`. These are fixed-budget
+playtest intervals, not uncertainty intervals supplied by the predictor.
 
 ## Train on existing matches
 
-From a bootstrapped checkout, run:
+The general SQLite trainer defaults to v2 and offers flags for v3–v5.
+The following command selects the experimental v5 village-aware CNN. From
+the repository root, run:
 
 ```sh
-uv run --locked --with torch --with matplotlib polytopia-fairness train \
+uv run --frozen --extra training polytopia-fairness train \
   --db data/datasets/fairness.sqlite3 --multinomial-features \
   --augment --average-orientations --conv-channels 16 32 64 64 \
   --factorized-outcomes --seat-symmetry --village-pooling \
@@ -20,8 +138,9 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
 
 In a standalone NumPy, PyTorch, and Matplotlib environment, use
 `PYTHONPATH=src python -m polytopia_fairness.cli train` with the same arguments.
-The handoff includes 556 audited games on 139 layout families, with four games
-per map. Omit `--db` to look for `data/fairness.sqlite3` and then
+The historical Hero handoff includes 556 audited games on 139 layout families,
+with four games per map. It is separate from the released Plato training
+archive. Omit `--db` to look for `data/fairness.sqlite3` and then
 `data/datasets/fairness.sqlite3`. Choose `--config-id` when a database contains
 multiple frozen configurations.
 
@@ -33,8 +152,10 @@ loss, refits a fresh CNN on all development maps for that many epochs, then
 evaluates the refit on the test holdout. Set `--folds K` to change the fold count.
 The trainer caps K at the number of available development families. With one
 family, it fits for the requested epochs without validation. With two families,
-it uses two validation folds and has no separate test holdout. Pass `--device
-cuda` to use a CUDA-enabled PyTorch environment.
+it uses two validation folds and has no separate test holdout. For GPU training,
+use the standalone module command in a CUDA-enabled PyTorch environment and
+pass `--device cuda`; the locked training extra installs CPU PyTorch on Linux
+and Windows.
 
 The example selects v5, combining 27 raw planes and 22 engineered planes with
 68 features per seat. Feature flags are mutually exclusive; each newer schema
@@ -80,7 +201,7 @@ initializes both output biases from the smoothed training frequencies. In this
 head, the Elo difference affects the conditional win probability.
 
 ```sh
-uv run --locked --with torch --with matplotlib polytopia-fairness train \
+uv run --frozen --extra training polytopia-fairness train \
   --augment --out results/augmented
 ```
 
@@ -97,12 +218,15 @@ uv run --locked --with torch --with matplotlib polytopia-fairness train \
   matrix rows are actual outcomes and columns are predicted outcomes, in `outcomes`
   order. The report includes per-outcome and macro precision, recall, and F1.
 
-Read the checkpoint with `torch.load(path, map_location="cpu", weights_only=True)`
+For checkpoints from this standalone trainer, read with
+`torch.load(path, map_location="cpu", weights_only=True)`
 and construct `PolytopiaFairnessCNN(**checkpoint["model_config"])`. Then call
 `model.load_state_dict(checkpoint["model_state_dict"])` and `model.eval()`.
 Pass `checkpoint["feature_schema"]` to `encode_observable` to reproduce the input
 encoding for that checkpoint. Pass the `observable.npz` path to reuse the cache.
-The encoder also supports raw-only v1 checkpoints.
+The encoder also supports raw-only v1 checkpoints. Use `FairnessPredictor`
+for the released bundle; its loader also translates the archived CNN's
+`seat_swap` configuration into the current model's seat-symmetry arguments.
 
 ## V5 features and model options
 
@@ -133,8 +257,9 @@ CSV. Inference still uses only starting inputs, and epoch selection uses outcome
 log loss. Reports include draw Brier score, average precision, mean predicted
 draw probability, and observed draw rate.
 
-The results below describe earlier v3 and v4 runs. They do not establish v5
-performance; evaluate a new v5 run using its own saved metrics and split.
+The results below describe earlier Hero v3 and v4 runs. Their labels, policies,
+and evaluation sets differ from the release. For the full-data Plato v5
+comparison, see the [additional CNN experiment](../experiments/cnn-expansion-v5/README.md).
 
 ## Historical v3 five-fold results
 
@@ -177,12 +302,14 @@ the same seed (0.8203 versus 0.8771). The refit also used 58 more development
 maps for training, so the comparison combines a change in epoch selection with
 a larger fit. Draw was never the highest-probability outcome in either evaluation.
 
-The run artifacts are in `results/cnn-expansion-v3-half-5fold/`. Reproduce the
-settings with a fresh output directory:
+The tracked run artifacts are in
+[`experiments/cnn-expansion-v3-half-5fold/`](../experiments/cnn-expansion-v3-half-5fold/).
+Repeat the settings on CPU with a fresh output directory. Historical fits used
+CUDA, so numerical results may differ across devices:
 
 ```sh
-uv run --locked --with torch --with matplotlib polytopia-fairness train \
-  --db data/fairness.sqlite3 --device cuda --augment --folds 5 --epochs 12 --patience 4 \
+uv run --frozen --extra training polytopia-fairness train \
+  --db data/fairness.sqlite3 --device cpu --augment --folds 5 --epochs 12 --patience 4 \
   --conv-channels 16 32 64 64 --expansion-features --average-orientations \
   --factorized-outcomes --out results/cnn-expansion-v3-half-5fold-repeat
 ```
@@ -195,8 +322,8 @@ all v3 inputs and stores the resulting 49 planes and 37 features per seat in the
 same versioned per-map cache. [Feature definitions](../src/polytopia_fairness/ml/engineered-features.md#opening-features-in-v4)
 
 ```sh
-uv run --locked --with torch --with matplotlib polytopia-fairness train \
-  --db data/fairness.sqlite3 --device cuda --augment --folds 5 --epochs 12 --patience 4 \
+uv run --frozen --extra training polytopia-fairness train \
+  --db data/fairness.sqlite3 --device cpu --augment --folds 5 --epochs 12 --patience 4 \
   --conv-channels 16 32 64 64 --opening-features --average-orientations \
   --factorized-outcomes --seat-symmetry --village-pooling --game-length-auxiliary \
   --out results/cnn-opening-v4-all-5fold
@@ -269,23 +396,27 @@ these observed games under the one-prediction-per-map rule.
 
 ## Installation and tests
 
-From the repository root, with the existing simulator environment bootstrapped:
+From the repository root, use the locked CPU training dependencies:
 
 ```sh
-uv run --locked --with torch pytest -q tests/test_fairness_model.py tests/test_engineered_features.py
-uv run --locked --with torch --with matplotlib pytest -q tests/test_fairness_training.py
+uv run --frozen --extra training pytest -q tests/test_fairness_model.py tests/test_engineered_features.py tests/test_fairness_training.py
+uv run --frozen --extra inference pytest -q tests/test_release_workflow.py -m "not integration"
 ```
 
 Alternatively, in a standalone environment with PyTorch and pytest installed,
 run `PYTHONPATH=src python -m pytest -q tests/test_fairness_model.py`. No engine
-or checkpoint is needed for these tests. PyTorch is not yet pinned in the
-project lock; pin and lock a suitable CPU/GPU build before collecting results.
-The optional tests skip when PyTorch is unavailable.
+or checkpoint is needed for the standalone CNN tests. The release workflow
+check loads the bundled models and needs no engine. PyTorch and Matplotlib
+are captured in `uv.lock`; the `inference` and `training` extras use CPU
+PyTorch on Linux and Windows. Historical GPU refits used PyTorch
+`2.7.1+cu126`; use a CUDA-enabled environment for GPU training. The optional
+CNN tests skip when PyTorch is unavailable.
 
 ## Tensor interface
 
-The shapes below apply to v5 on 14×14 maps. Read the schema and model
-configuration from a saved checkpoint when loading an earlier model.
+The shapes below apply to the experimental v5 CNN on 14×14 maps. The released
+v3 CNN uses 47 board planes and 28 features per seat, as documented above.
+Read the schema and model configuration from the checkpoint being loaded.
 
 | Argument | Shape | Meaning |
 | --- | --- | --- |

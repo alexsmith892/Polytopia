@@ -1,6 +1,17 @@
 # Predicting starting-map fairness in Polytopia
 Implementation and experiment plan · ECE 6714 · Fall 2026
 
+**Release status (December 9, 2026).** The implemented tool scores saved boards,
+screens fresh maps, playtests candidates with Plato, and opens saved starts in
+local Studio. The selected model is a v3 grid CNN blended with a 143-feature
+village-chain logistic regression, refit on 120,000 Plato games from 4,000
+layouts. It achieves 0.7194 log loss and 70.06% game accuracy on 810 external
+layouts / 9,720 games. See the [current model guide](fairness-model.md) and
+[evaluation](evaluation.md) for the shipped configuration, screening and
+confirmation rules, and limitations. The sections below preserve the original
+research plan, including the initial Hero policy choice and proposed data
+budgets; they are not the final implementation specification.
+
 Build a tool a map maker can run before a game. Given a complete initial board and the two ordered spawns, it returns the predicted chance that each seat wins, the chance of a draw under the project rules, and the signed difference between the two win probabilities. Use those numbers to rank maps for closer playtesting. Deliver one command or notebook cell that scores a new board without running a game. The model, data pipeline, and evaluation are new course work. The engine and playing policies are reused and credited.
 
 ## 1. What the number means

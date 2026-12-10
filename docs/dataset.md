@@ -1,6 +1,30 @@
-# Combined, appendable game dataset
+# Training data and historical SQLite dataset
 
-The canonical local dataset is **`data/datasets/fairness.sqlite3`**. It combines
+## Released Plato training and evaluation data
+
+The released model was fit on **120,000 Plato games from 4,000 layouts**, with
+30 games per layout. Its external evaluation uses **9,720 games from 810
+separate layouts**, with 12 games per layout. The prepared arrays, aligned
+labels, split receipts, predictions, and fitted models are tracked in
+[`experiments/map-screening/plato-training-and-evaluation.zip`](../experiments/map-screening/plato-training-and-evaluation.zip).
+
+Within that ZIP, `training/base-75k.npz` is the historically named encoded
+input archive for all 4,000 layouts. Pair it with `training/labels-120k.npz`
+for the full-data outcome counts. The three external batches are
+`evaluation/external-200.npz`, `external-250.npz`, and `external-360.npz` in
+that same directory. `reference/` holds the matched development-fit artifacts;
+`refit/` holds full-data fits and comparison results. Raw game traces and
+restart states are separate optional source archives, as described in the
+[README](../README.md#reproduce-the-results).
+
+See [evaluation](evaluation.md) for reproduction and split details, and the
+[Plato collection guide](../experiments/plato-fairness/collection.md) for the
+campaigns that produced these labels. The Hero database below is a separate
+historical dataset and was not used to train the released Plato bundle.
+
+## Historical Hero SQLite dataset
+
+The canonical local Hero dataset is **`data/datasets/fairness.sqlite3`**. It combines
 the first 300 verified games and the next 256 verified games: **556 games on
 139 maps**, with four independently sampled games per map. The same configuration
 was used for both collections. Original collection folders remain intact.

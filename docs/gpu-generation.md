@@ -1,5 +1,9 @@
 # GPU generation measurements
 
+These are historical **Hero policy generation** measurements, not fairness
+model training or inference benchmarks. The current Plato model and its CPU
+scoring workflow are documented in the [model guide](fairness-model.md).
+
 Measured on 2026-11-29 in Ubuntu 24.04 / WSL2 with an RTX 4080 Laptop GPU
 (12,282 MiB), NVIDIA WSL driver 615.71.08 / Windows driver 616.92,
 Python 3.12.12, and JAX/jaxlib 0.11.2. CUDA 12 dependencies are locked by the

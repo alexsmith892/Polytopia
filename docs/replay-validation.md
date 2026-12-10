@@ -1,5 +1,10 @@
 # Replay export validation — November 29, 2026
 
+This receipt records the original Hero replay validation. Its test counts and
+pilot status are historical. Current scoring, Plato playtests, and saved-board
+playback commands are in the [README](../README.md), with model results in
+[evaluation](evaluation.md).
+
 The project now provides `polytopia-fairness replay RUN --game N`, using the
 pinned upstream Replay Studio frontend and server without editing upstream source.
 

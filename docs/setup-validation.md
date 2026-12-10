@@ -1,5 +1,10 @@
 # Initial environment validation — November 29, 2026
 
+This is the initial Hero environment receipt. Its test counts and next-step
+notes describe that date. For the current Plato release, locked inference
+and training extras, and recorded model evaluation, see the
+[model guide](fairness-model.md) and [evaluation](evaluation.md).
+
 Implementation commit: `ee5bad5` on `setup/reproducible-simulation`.
 The normal smoke run recorded that exact commit and a clean project working tree.
 The upstream submodule was clean at pinned commit
